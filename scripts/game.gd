@@ -194,6 +194,14 @@ func car_paint(id: String) -> Color:
 	return get_car(id)["paint"]
 
 
+## خامات التفاصيل (ثابتة، تنحمل مرة وحدة) للأرض والبنايات
+func apply_detail(m: ShaderMaterial) -> void:
+	m.set_shader_parameter("detail_tex", load("res://textures/ground_detail.png"))
+	m.set_shader_parameter("detail_n", load("res://textures/ground_n.png"))
+	m.set_shader_parameter("plaster_tex", load("res://textures/plaster_detail.png"))
+	m.set_shader_parameter("plaster_n", load("res://textures/plaster_n.png"))
+
+
 ## رمز المجسم المستخدم للسيارة ("" = الشكل الكلاسيكي المرسوم بالكود)
 func car_skin(id: String) -> String:
 	var c := get_car(id)

@@ -91,3 +91,8 @@
 ## بناء ملف التنصيب
 1. صدّر اللعبة من Godot 4.3 إلى `build/IBRA_DRIVE.exe`.
 2. نصّب NSIS وشغّل: `makensis -DVERSION=1.1.0 installer/ibra_drive.nsi`.
+
+
+## Credits
+
+Character animation controller (`scripts/humanoid_rig.gd`) is ported from HumanoidRigController.js in [nexu-io/opengame](https://github.com/nexu-io/opengame) (Apache-2.0). See `third_party/NOTICE.md`.

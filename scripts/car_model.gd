@@ -528,6 +528,8 @@ static func _aabb_of(n: Node3D, xf: Transform3D, acc: Array) -> void:
 ## مجسم جاهز: سيارة (طوله = len أو length) أو شخصية (طولها = h). الأرضية y=0 والمركز على x/z.
 ## يرجع null إذا المجسم مو موجود.
 static func skin_node(code: String, length := 0.0, fade := 0.0, paint := Color(0, 0, 0, 0), fit := Vector3.ZERO) -> Node3D:
+	if fade > 0.0 and OS.get_cmdline_user_args().has("--noprops"):
+		return null
 	var ps := _skin_scene(code)
 	if ps == null:
 		return null
@@ -581,6 +583,9 @@ uniform vec3 bsize;
 uniform float chassis_fy = 0.3;
 uniform float cab_fz = -1.0;
 uniform vec2 glass_band = vec2(2.0, 2.0);
+uniform sampler2D detail_tex : source_color, filter_linear_mipmap, repeat_enable, hint_default_white;
+uniform sampler2D detail_n : hint_normal, filter_linear_mipmap, repeat_enable;
+uniform vec3 tile = vec3(3.0, 3.0, 8.0);
 varying vec3 lp;
 varying vec3 ln;
 void vertex() { lp = (VERTEX - bmin) / bsize; ln = NORMAL; }
@@ -593,8 +598,13 @@ void fragment() {
 	if (cab && lp.y > glass_band.x && lp.y < glass_band.y && (ln.z > 0.5 || (abs(ln.x) > 0.6 && lp.z > cab_fz + (1.0 - cab_fz) * 0.55))) {
 		c = glass.rgb; rough = 0.08; metal = 0.6;
 	}
-	// غبار خفيف بالأسفل
-	c = mix(c, vec3(0.62, 0.53, 0.4), clamp((0.45 - lp.y) * 0.5, 0.0, 0.18));
+	// خامة وأوساخ بدل لون بلاستيكي موحد (تفاصيل حسب جهة السطح)
+	vec2 duv = abs(ln.x) > 0.5 ? lp.zy * tile.zy : (abs(ln.y) > 0.5 ? lp.xz * tile.xz : lp.xy * tile.xy);
+	float dt = texture(detail_tex, duv).r;
+	c *= 0.82 + dt * 0.24;
+	c = mix(c, vec3(0.62, 0.53, 0.4), clamp((0.45 - lp.y) * 0.5, 0.0, 0.18) + (1.0 - dt) * 0.06);
+	NORMAL_MAP = texture(detail_n, duv).rgb;
+	NORMAL_MAP_DEPTH = 0.6;
 	ALBEDO = c;
 	ROUGHNESS = rough;
 	METALLIC = metal;
@@ -610,6 +620,8 @@ void fragment() {
 		sm.set_shader_parameter("chassis_fy", float(z.get("chassis", 0.0)))
 		sm.set_shader_parameter("cab_fz", float(z.get("cab", -1.0)))
 		sm.set_shader_parameter("glass_band", z.get("glass", Vector2(2, 2)))
+		sm.set_shader_parameter("detail_tex", load("res://textures/plaster_detail.png"))
+		sm.set_shader_parameter("detail_n", load("res://textures/plaster_n.png"))
 		mi.material_override = sm
 	for ch in n.get_children():
 		_apply_zones(ch, z, paint)

@@ -431,6 +431,7 @@ func _build_terrain() -> void:
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 	ground_mat = ShaderMaterial.new()
 	ground_mat.shader = GroundShader
+	Game.apply_detail(ground_mat)
 	ground_mat.set_shader_parameter("ripples", 1.0 if biome["dunes"] else 0.0)
 	var mi := MeshInstance3D.new()
 	mi.mesh = mesh
@@ -773,6 +774,7 @@ func _build_city() -> void:
 	# العمارات
 	building_mat = ShaderMaterial.new()
 	building_mat.shader = BuildingShader
+	Game.apply_detail(building_mat)
 	var bxf: Array = []
 	var k2 := -int(SIZE / 2.0 / block_size) - 1
 	while k2 * block_size <= SIZE / 2.0:
@@ -1218,9 +1220,12 @@ func _build_environment() -> void:
 	sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL
 	sky.radiance_size = Sky.RADIANCE_SIZE_128
 	env.sky = sky
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	# إضاءة محيطة من السما (اتجاهية) بدل لون واحد مسطح + ACES (review-rubric: Lighting & Atmosphere)
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env.ambient_light_sky_contribution = 0.55
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
-	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.tonemap_exposure = 1.0
 	env.tonemap_white = 6.0
 	env.glow_enabled = true
 	env.glow_intensity = 0.5
@@ -1232,6 +1237,9 @@ func _build_environment() -> void:
 	env.fog_enabled = true
 	env.fog_sky_affect = 0.35
 	env.fog_aerial_perspective = 0.2
+	# ضباب واطي قرب الأرض يعطي عمق للمسافات
+	env.fog_height = 1.5
+	env.fog_height_density = 0.012
 	env.adjustment_enabled = true
 	env.adjustment_saturation = 1.1
 	env.adjustment_contrast = 1.05
@@ -1239,9 +1247,16 @@ func _build_environment() -> void:
 	add_child(we)
 	sun = DirectionalLight3D.new()
 	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 170.0
+	sun.directional_shadow_max_distance = 140.0
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 	sun.shadow_blur = 1.5
+	sun.shadow_normal_bias = 1.2
+	sun.directional_shadow_blend_splits = true
+	if Game.is_mobile():
+		# الموبايل: تقسيمتين بدل أربعة = نص رسم الظلال تقريباً
+		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+		sun.directional_shadow_max_distance = 110.0
+		sun.directional_shadow_blend_splits = false
 	add_child(sun)
 	moon = DirectionalLight3D.new()
 	moon.light_color = Color(0.6, 0.7, 1.0)
@@ -1996,8 +2011,8 @@ func _update_daylight(_delta: float) -> void:
 	moon.basis = Basis.looking_at(-dir_moon, Vector3.UP)
 	sun.light_color = Color(1.0, 0.52, 0.28).lerp(Color(1.0, 0.96, 0.9), smoothstep(0.05, 0.5, e))
 	sun.light_energy = smoothstep(-0.03, 0.15, e) * 1.3 * light_w
-	sun.shadow_enabled = e > 0.0
-	moon.light_energy = (1.0 - day) * 0.28 * lerpf(1.0, 0.5, clouds)
+	sun.shadow_enabled = e > 0.0 and not OS.get_cmdline_user_args().has("--noshadow")
+	moon.light_energy = (1.0 - day) * 0.4 * lerpf(1.0, 0.55, clouds)
 	moon.shadow_enabled = day < 0.5
 	var night_top := Color(0.01, 0.015, 0.045)
 	var night_hz := Color(0.035, 0.045, 0.085)
@@ -2023,8 +2038,10 @@ func _update_daylight(_delta: float) -> void:
 	sky_mat.set_shader_parameter("cloud_offset", cloud_off)
 	sky_mat.set_shader_parameter("sun_visible", (1.0 - clouds * 0.9) * smoothstep(-0.05, 0.05, e))
 	sky_mat.set_shader_parameter("moon_visible", (1.0 - day) * (1.0 - clouds))
-	env.ambient_light_color = Color(0.13, 0.16, 0.27).lerp(hz.lerp(top, 0.5), day)
-	env.ambient_light_energy = lerpf(0.5, 0.75, day)
+	# بالليل نرفع المحيط شوية حتى الأرض < العوائق < السيارة تبقى مقروءة
+	env.ambient_light_color = Color(0.16, 0.2, 0.33).lerp(hz.lerp(top, 0.5), day)
+	env.ambient_light_energy = lerpf(0.7, 0.8, day)
+	env.ambient_light_sky_contribution = lerpf(0.2, 0.55, day)
 	env.fog_light_color = hz
 	env.fog_density = wcur["fog"] * (1.0 + (1.0 - day) * 0.3)
 	env.fog_light_energy = lerpf(0.3, 1.0, day)

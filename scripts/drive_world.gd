@@ -8,6 +8,7 @@ const CourseScript := preload("res://scripts/school_course.gd")
 const TILE := 128.0
 const TRES := 64
 const TCELL := TILE / TRES
+const TERRAIN_LOD_DIST := 300.0
 const AHEAD := 720.0
 const BEHIND := 240.0
 const SIDE := 300.0
@@ -834,13 +835,19 @@ uniform float dirt = 0.0;
 uniform float wet = 0.0;
 uniform float snow = 0.0;
 uniform vec3 dirt_color : source_color = vec3(0.45, 0.37, 0.27);
+uniform sampler2D asphalt_tex : source_color, filter_linear_mipmap, repeat_enable, hint_default_white;
+uniform sampler2D asphalt_n : hint_normal, filter_linear_mipmap, repeat_enable;
+uniform sampler2D ground_n : hint_normal, filter_linear_mipmap, repeat_enable;
 varying vec3 wpos;
 void vertex() { wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
 void fragment() {
 	float x = UV.x;
 	float s = UV.y;
 	float n = vnoise(wpos.xz * 1.3) * 0.5 + vnoise(wpos.xz * 7.0) * 0.3 + vnoise(wpos.xz * 0.15) * 0.2;
-	vec3 asphalt = vec3(0.16, 0.16, 0.17) * (0.82 + n * 0.32);
+	float ad = texture(asphalt_tex, wpos.xz * 0.3).r * 0.65 + texture(asphalt_tex, wpos.xz * 0.061 + 0.5).r * 0.35;
+	vec3 asphalt = vec3(0.25, 0.25, 0.26) * (0.85 + n * 0.25) * (ad * 1.15);
+	// آثار التايرات اللامعة بنص كل مسار
+	float wear = smoothstep(0.07, 0.0, abs(x - 0.27)) + smoothstep(0.07, 0.0, abs(x - 0.73));
 	float patch = smoothstep(0.62, 0.66, vnoise(wpos.xz * 0.08));
 	asphalt = mix(asphalt, vec3(0.11, 0.11, 0.115), patch * 0.7);
 	vec3 dc = dirt_color * (0.8 + n * 0.35);
@@ -857,12 +864,18 @@ void fragment() {
 	c = mix(c, vec3(0.92, 0.94, 0.98), snow * smoothstep(0.3, 0.7, n) * 0.8);
 	float w = wet * (1.0 - snow);
 	c *= mix(1.0, 0.6, w);
+	c *= 1.0 - wear * 0.1 * (1.0 - dirt);
 	ALBEDO = pow(c, vec3(2.2));
-	ROUGHNESS = mix(0.9, 0.18, w);
-	SPECULAR = mix(0.3, 0.75, w);
+	NORMAL_MAP = mix(texture(asphalt_n, wpos.xz * 0.3).rgb, texture(ground_n, wpos.xz * 0.25).rgb, dirt);
+	NORMAL_MAP_DEPTH = mix(0.9, 0.5, line) * (1.0 - w * 0.6);
+	ROUGHNESS = mix(0.88 - wear * 0.12 * (1.0 - dirt) - line * 0.15, 0.16, w);
+	SPECULAR = mix(0.35, 0.75, w);
 }
 """
 	road_shader_mat.shader = sh
+	road_shader_mat.set_shader_parameter("asphalt_tex", load("res://textures/asphalt_detail.png"))
+	road_shader_mat.set_shader_parameter("asphalt_n", load("res://textures/asphalt_n.png"))
+	road_shader_mat.set_shader_parameter("ground_n", load("res://textures/ground_n.png"))
 	road_shader_mat.set_shader_parameter("dirt", 0.0 if paved else 1.0)
 	var rp := region_params(route_len * 0.5)
 	road_shader_mat.set_shader_parameter("dirt_color", (rp["g1"] as Color).darkened(0.15))
@@ -870,8 +883,10 @@ void fragment() {
 	ground_mat = ShaderMaterial.new()
 	ground_mat.shader = GroundShader
 	ground_mat.set_shader_parameter("ripples", 1.0 if style == "desert" else 0.0)
+	Game.apply_detail(ground_mat)
 	building_mat = ShaderMaterial.new()
 	building_mat.shader = BuildingShader
+	Game.apply_detail(building_mat)
 	lamp_head_mat = StandardMaterial3D.new()
 	lamp_head_mat.vertex_color_use_as_albedo = true
 	lamp_head_mat.vertex_color_is_srgb = true
@@ -1223,6 +1238,31 @@ func _finish_tile(key: Vector2i, data: Dictionary) -> void:
 	mi.mesh = mesh
 	mi.material_override = ground_mat
 	node.add_child(mi)
+	# نسخة أخف للقطع البعيدة (ربع المثلثات) — نفس الرؤوس بفهرس أوسع
+	var idx_lo := PackedInt32Array()
+	idx_lo.resize((TRES / 2) * (TRES / 2) * 6)
+	k = 0
+	for j2 in range(0, TRES, 2):
+		for i2 in range(0, TRES, 2):
+			var a2 := j2 * n + i2
+			idx_lo[k] = a2
+			idx_lo[k + 1] = a2 + 2
+			idx_lo[k + 2] = a2 + 2 * n
+			idx_lo[k + 3] = a2 + 2
+			idx_lo[k + 4] = a2 + 2 * n + 2
+			idx_lo[k + 5] = a2 + 2 * n
+			k += 6
+	var arr_lo := arr.duplicate()
+	arr_lo[Mesh.ARRAY_INDEX] = idx_lo
+	var mesh_lo := ArrayMesh.new()
+	mesh_lo.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr_lo)
+	var mi_lo := MeshInstance3D.new()
+	mi_lo.mesh = mesh_lo
+	mi_lo.material_override = ground_mat
+	mi_lo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.visibility_range_end = TERRAIN_LOD_DIST
+	mi_lo.visibility_range_begin = TERRAIN_LOD_DIST
+	node.add_child(mi_lo)
 	var body := StaticBody3D.new()
 	body.position = Vector3(x0 + TILE * 0.5, 0, z0 + TILE * 0.5)
 	var cs := CollisionShape3D.new()
@@ -1517,7 +1557,7 @@ func _build_depot(f: Dictionary) -> void:
 		var arch := _m(Color(0.85, 0.2, 0.12))
 		_rbox(node, body, s0 + 14.0, -road_half - 2.2, 0.0, Vector3(0.6, 7.0, 0.6), arch, 0.0, gy)
 		_rbox(node, body, s0 + 14.0, road_half + 2.2, 0.0, Vector3(0.6, 7.0, 0.6), arch, 0.0, gy)
-		_place_model(node, "C02", s0 + 10.0, road_half + 4.0, -PI / 2.0, gy, 180.0)
+		_place_model(node, "C02", s0 + 10.0, road_half + 4.0, -PI / 2.0, gy, 180.0, "worker")
 		_rbox(node, null, s0 + 14.0, 0.0, 6.6, Vector3(road_half * 2.0 + 5.0, 1.4, 0.4), arch, 0.0, gy)
 		var gp := _route_pos(s0 + 13.7, 0.0)
 		_label3d(node, "نقليات الرافدين — %s" % cname, Vector3(gp.x, gy + 7.3, gp.z), road_yaw(s0), 110, Color(1, 1, 1), 0.012)
@@ -1632,7 +1672,19 @@ func _build_camp(f: Dictionary) -> void:
 
 
 ## يحط مجسم من مكتبة IBRA على الطريق: s/u إحداثيات الطريق، turn = تدوير زيادة عن اتجاه السير
-func _place_model(parent: Node3D, code: String, s: float, u: float, turn := 0.0, y = null, fade := 260.0) -> Node3D:
+func _place_model(parent: Node3D, code: String, s: float, u: float, turn := 0.0, y = null, fade := 260.0, role := "") -> Node3D:
+	# شخصية متحركة (إذا ملف العظام والحركات موجود) — وإلا المجسم الثابت
+	if code.begins_with("C") and HumanoidRig.has_character(code):
+		var info: Dictionary = CarModel.SKINS.get(code, {})
+		var rig := HumanoidRig.load_character(code, float(info.get("h", 1.76)))
+		if rig != null:
+			parent.add_child(rig)
+			var p0 := _route_pos(s, u)
+			var gy0: float = ground_h(p0.x, p0.z) if y == null else float(y)
+			var yaw0 := road_yaw(s) + turn
+			rig.sync_transform(Vector3(p0.x, gy0, p0.z), yaw0, 0.016, 0.0)
+			npcs.append({"rig": rig, "role": role, "s": s, "u": u, "yaw": yaw0, "y": y, "dir": 1.0, "off": 0.0, "cool": 0.0, "waved": false})
+			return rig
 	var n := CarModel.skin_node(code, 0.0, fade)
 	if n == null:
 		return null
@@ -1706,7 +1758,7 @@ func _build_town(f: Dictionary) -> void:
 				elif people < (2 if small else 4) and trng.randf() < 0.3:
 					var who := ["C01", "C03", "C04", "C05"]
 					var pp := float(side) * (road_half + 9.0)
-					_place_model(node, who[trng.randi() % who.size()], s, pp, -float(side) * PI / 2.0 + trng.randf_range(-0.4, 0.4), null, 160.0)
+					_place_model(node, who[trng.randi() % who.size()], s, pp, -float(side) * PI / 2.0 + trng.randf_range(-0.4, 0.4), null, 160.0, "walker")
 					people += 1
 				# لوحات محلات
 				if trng.randf() < 0.45:
@@ -1793,7 +1845,7 @@ func _build_checkpoint(f: Dictionary) -> void:
 		_rbox(node, null, s0, side * (road_half + 4.2), 2.7, Vector3(3.2, 0.25, 3.2), _m(Color(0.3, 0.32, 0.25)), 0.0, gy)
 		_rbox(node, null, s0 - 1.31, side * (road_half + 4.2), 1.2, Vector3(1.6, 0.9, 0.06), _m(Color(0.2, 0.3, 0.4), 0.0, 0.5, 0.1), 0.0, gy)
 		# جنود
-		if _place_model(node, "C06", s0 - 3.0, side * (road_half + 2.6), -side * PI / 2.0, gy) == null:
+		if _place_model(node, "C06", s0 - 3.0, side * (road_half + 2.6), -side * PI / 2.0, gy, 260.0, "soldier") == null:
 			var sol := _m(Color(0.35, 0.38, 0.28))
 			var skin := _m(Color(0.75, 0.55, 0.42))
 			_rbox(node, null, s0 - 3.0, side * (road_half + 2.6), 0.0, Vector3(0.5, 1.25, 0.35), sol, 0.0, gy)
@@ -1891,7 +1943,7 @@ func _build_station(f: Dictionary) -> void:
 	_rbox(node, null, s0 - 26.0, road_half + 4.0, 0.0, Vector3(0.3, 6.5, 0.3), _m(Color(0.6, 0.6, 0.62)), 0.0, gy)
 	# العامل بالمحطة وسيارة واقفة
 	var who := {"fuel": "C05", "food": "C04", "garage": "C02"}
-	_place_model(node, who[tp], s0 + 9.0, cu - 9.0, -PI / 2.0, gy, 180.0)
+	_place_model(node, who[tp], s0 + 9.0, cu - 9.0, -PI / 2.0, gy, 180.0, "worker")
 	if tp == "food":
 		_parked_car(node, "A02" if int(s0) % 2 == 0 else "V04", s0 - 12.0, cu + 2.0, PI / 2.0)
 	elif tp == "garage":
@@ -2198,7 +2250,64 @@ func _physics_process(delta: float) -> void:
 		_autopilot()
 
 
+## الناس المتحركين: يمشون، يلوحون للسائق، ويرتعبون إذا مرت سيارة سريعة يمهم
+var npcs: Array = []
+
+
+func _update_npcs(delta: float) -> void:
+	if npcs.is_empty() or car == null:
+		return
+	if Engine.get_process_frames() % 60 == 0:
+		npcs = npcs.filter(func(e: Dictionary) -> bool: return is_instance_valid(e["rig"]))
+	var cp := car.global_position
+	var kmh := car.linear_velocity.length() * 3.6
+	for d in npcs:
+		var rig: HumanoidRig = d["rig"]
+		if not is_instance_valid(rig):
+			continue
+		var dist := rig.global_position.distance_to(cp)
+		# بعيد: نوقف تحديث العظام (أداء)
+		var near := dist < 140.0
+		rig.visible = dist < 220.0
+		rig.player.active = near
+		if not near:
+			continue
+		d["cool"] = maxf(0.0, float(d["cool"]) - delta)
+		var speed01 := 0.0
+		var s: float = d["s"]
+		var u: float = d["u"]
+		var yaw: float = d["yaw"]
+		if d["role"] == "walker":
+			# يمشي رايح جاي على الرصيف 12 متر
+			d["off"] = float(d["off"]) + float(d["dir"]) * 1.3 * delta
+			if absf(float(d["off"])) > 12.0:
+				d["dir"] = -float(d["dir"])
+			s += float(d["off"])
+			yaw = road_yaw(s) + (0.0 if float(d["dir"]) > 0.0 else PI)
+			speed01 = 0.33
+			if dist < 9.0 and kmh > 45.0:
+				speed01 = 0.0
+		var p := _route_pos(s, u)
+		var gy: float = ground_h(p.x, p.z) if d["y"] == null else float(d["y"])
+		# يلتفت للسيارة إذا قريبة وواكف
+		if d["role"] != "walker" and dist < 25.0:
+			var to := cp - rig.global_position
+			yaw = atan2(-to.x, -to.z)
+		rig.sync_transform(Vector3(p.x, gy, p.z), yaw, delta, speed01)
+		if float(d["cool"]) <= 0.0:
+			if dist < 4.5 and kmh > 30.0:
+				rig.play_once("hurt")
+				d["cool"] = 2.5
+			elif dist < 16.0 and kmh < 8.0 and not d["waved"]:
+				if rig.play_once("wave"):
+					d["waved"] = true
+					d["cool"] = 6.0
+		if dist > 40.0:
+			d["waved"] = false
+
+
 func _process(delta: float) -> void:
+	_update_npcs(delta)
 	if car == null:
 		return
 	super(delta)
