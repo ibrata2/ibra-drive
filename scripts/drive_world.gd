@@ -775,6 +775,14 @@ func _layout_features() -> void:
 					placed = true
 					break
 			s += 1350.0 if placed else 300.0
+	# حقول النفط (الجنوب وكركوك) بعيدة عن الطريق
+	if not wild:
+		var so := 900.0
+		while so < L - 700.0:
+			var rg := region_at(so)
+			if rg in ["south", "north", "desert"] and _far_from(so, 120.0) and int(so * 7.0) % 5 < 2:
+				features.append({"type": "oil", "s": so})
+			so += 1700.0
 	# لوحات المسافات
 	if not wild:
 		var sg := 600.0
@@ -914,6 +922,13 @@ void fragment() {
 		prop_meshes[kind] = arr
 		prop_mats[kind] = _prop_material(kind in PropLib.GRASSY, kind)
 	prop_meshes["lamp_head"] = [PropLib.build("lamp_head", {})]
+	# مجسمات حقيقية من حزمة IBRA TANK بدل الأشكال البسيطة (ألوانها وخاماتها من التصميم)
+	for pair in [["tree", "tree_eucalyptus_lo"], ["rock", "rocks_set_lo"]]:
+		if prop_meshes.has(pair[0]):
+			var bm := CarModel.baked_mesh(pair[1])
+			if bm != null:
+				prop_meshes[pair[0]] = [bm]
+				prop_mats[pair[0]] = null
 
 
 func _foliage_colors() -> Array:
@@ -1492,6 +1507,15 @@ func _build_static_features() -> void:
 				_build_camp(f)
 			"town":
 				_build_town(f)
+			"oil":
+				var on := Node3D.new()
+				add_child(on)
+				var ob := StaticBody3D.new()
+				on.add_child(ob)
+				var osd := 1.0 if int(float(f["s"])) % 2 == 0 else -1.0
+				_parked_prop(on, ob, "oil_tank", float(f["s"]), osd * 120.0, 0.0, 1200.0)
+				for k2 in 3:
+					_parked_prop(on, ob, "oil_pump", float(f["s"]) - 40.0 + k2 * 38.0, osd * (75.0 + k2 * 9.0), -osd * PI / 2.0, 700.0)
 			"welcome":
 				var c: Dictionary = Jobs.CITIES[f["city"]]
 				_road_sign(self, float(f["s"]), road_half + 4.0, "أهلاً بكم في %s\nمحافظة %s" % [c["name"], c["gov"]], Color(0.1, 0.3, 0.55), 7.0, 2.6)
@@ -1695,6 +1719,28 @@ func _place_model(parent: Node3D, code: String, s: float, u: float, turn := 0.0,
 	return n
 
 
+## معالم كل محافظة (مجسمات IBRA TANK)
+const LANDMARKS := {
+	"baghdad": ["lm_tower", "lm_freedom"], "hillah": ["lm_ishtar"], "nasiriyah": ["lm_ziggurat"],
+	"tikrit": ["lm_malwiya"], "mosul": ["lm_hadba"], "erbil": ["lm_citadel"], "duhok": ["lm_dalal"],
+}
+
+
+## غرض ثابت (مولدة، أكياس رمل، صبات...) بصندوق تصادم
+func _parked_prop(parent: Node3D, body: StaticBody3D, code: String, s: float, u: float, turn := 0.0, fade := 260.0) -> Node3D:
+	var n := _place_model(parent, code, s, u, turn, null, fade)
+	if n == null or body == null or not n.has_meta("size"):
+		return n
+	var sz: Vector3 = n.get_meta("size")
+	var cs := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = sz * Vector3(0.9, 1.0, 0.9)
+	cs.shape = bs
+	body.add_child(cs)
+	cs.global_transform = Transform3D(n.global_transform.basis, n.global_position + Vector3.UP * sz.y * 0.5)
+	return n
+
+
 ## سيارة واقفة بصندوق تصادم حتى ما تعبر من خلالها
 func _parked_car(parent: Node3D, code: String, s: float, u: float, turn := 0.0) -> void:
 	var n := _place_model(parent, code, s, u, turn)
@@ -1740,18 +1786,34 @@ func _build_town(f: Dictionary) -> void:
 				var u: float = float(side) * (road_half + 12.0 + dpt * 0.5 + trng.randf_range(0.0, 6.0))
 				var p := _route_pos(s, u)
 				var gy := ground_h(p.x, p.z) - 0.4
+				# بناية عراقية مصممة (بيت بغدادي، شناشيل، دكاكين، مكاتب، بيت ريفي) بدل الصندوق
+				var glb_node: Node3D = null
+				if trng.randf() < 0.5 and not OS.get_cmdline_user_args().has("--noprops"):
+					var reg := region_at(s)
+					var pool: Array = ["bld_rural", "bld_house"] if small else (["bld_house", "bld_shops", "bld_office"] if reg in ["north", "kurd"] else ["bld_shanasheel", "bld_shops", "bld_house", "bld_office"])
+					glb_node = CarModel.skin_node(pool[trng.randi() % pool.size()], 0.0, 420.0, Color(0, 0, 0, 0), Vector3.ZERO, w * 0.95)
+				if glb_node != null:
+					var gsz: Vector3 = glb_node.get_meta("size")
+					dpt = gsz.z
+					hgt = gsz.y
+					u = float(side) * (road_half + 12.0 + dpt * 0.5 + trng.randf_range(0.0, 4.0))
+					p = _route_pos(s, u)
+					gy = ground_h(p.x, p.z) - 0.25
+					node.add_child(glb_node)
+					glb_node.global_transform = Transform3D(Basis(Vector3.UP, road_yaw(s) - float(side) * PI / 2.0), Vector3(p.x, gy, p.z))
 				var xf := Transform3D(Basis(Vector3.UP, road_yaw(s)).scaled(Vector3(dpt, hgt + 0.4, w)), Vector3(p.x, gy + (hgt + 0.4) * 0.5, p.z))
-				xfs.append(xf)
+				if glb_node == null:
+					xfs.append(xf)
 				var cs := CollisionShape3D.new()
 				var bs := BoxShape3D.new()
-				bs.size = Vector3(dpt, hgt + 0.4, w)
+				bs.size = Vector3(dpt, hgt + 0.4, w) if glb_node == null else Vector3(dpt * 0.9, hgt, w * 0.9)
 				cs.shape = bs
 				body.add_child(cs)
 				cs.global_transform = Transform3D(Basis(Vector3.UP, road_yaw(s)), xf.origin)
 				cs.set_meta("prop", {"kind": "building", "holes": 0})
 				# سيارات واقفة وناس كدام المحلات (من مكتبة IBRA)
 				if parked < (3 if small else 6) and trng.randf() < 0.35:
-					var codes := ["A02", "V04", "V03", "A03", "A06", "A05", "A04", "V02", "V01"]
+					var codes := ["A02", "V04", "V03", "A03", "A06", "A05", "A04", "V02", "V01", "car_taxi", "car_taxi", "car_minibus", "car_suv"]
 					var pc: String = codes[trng.randi() % codes.size()]
 					_parked_car(node, pc, s + trng.randf_range(-2.0, 2.0), float(side) * (road_half + 6.0), PI if trng.randf() < 0.5 else 0.0)
 					parked += 1
@@ -1760,8 +1822,8 @@ func _build_town(f: Dictionary) -> void:
 					var pp := float(side) * (road_half + 9.0)
 					_place_model(node, who[trng.randi() % who.size()], s, pp, -float(side) * PI / 2.0 + trng.randf_range(-0.4, 0.4), null, 160.0, "walker")
 					people += 1
-				# لوحات محلات
-				if trng.randf() < 0.45:
+				# لوحات محلات (البنايات المصممة بيها لوحاتها)
+				if glb_node == null and trng.randf() < 0.45:
 					var shops := ["أسواق", "مطعم", "صيدلية", "كهربائيات", "حلويات", "عطارية", "مخبز", "اتصالات"]
 					var lp := _route_pos(s, u - side * (dpt * 0.5 + 0.08))
 					_label3d(node, shops[trng.randi() % shops.size()], Vector3(lp.x, gy + 3.4, lp.z), road_yaw(s) + PI / 2.0 * side, 64, Color(1, 0.95, 0.8), 0.012)
@@ -1784,6 +1846,34 @@ func _build_town(f: Dictionary) -> void:
 		mmi.multimesh = mm
 		mmi.material_override = building_mat
 		node.add_child(mmi)
+	# مولدة أهلية بالمدينة
+	_parked_prop(node, body, "st_generator", float(f["s"]) + 30.0, -(road_half + 9.0), PI / 2.0)
+	# معلم المدينة المشهور (برج بغداد، بوابة عشتار، الزقورة...)
+	var marks: Array = LANDMARKS.get(String(f.get("city", "")), [])
+	for mi2 in marks.size():
+		var code: String = marks[mi2]
+		var side2 := 1.0 if mi2 % 2 == 0 else -1.0
+		var lm := CarModel.skin_node(code, 0.0, 1400.0)
+		if lm == null:
+			continue
+		var lsz: Vector3 = lm.get_meta("size")
+		var ls2 := float(f["s"]) + (mi2 - 0.5 * (marks.size() - 1)) * 70.0
+		var lu := side2 * (74.0 + lsz.z * 0.5)
+		var lp2 := _route_pos(ls2, lu)
+		node.add_child(lm)
+		lm.global_transform = Transform3D(Basis(Vector3.UP, road_yaw(ls2) - side2 * PI / 2.0), Vector3(lp2.x, ground_h(lp2.x, lp2.z) - 0.3, lp2.z))
+		var lcs := CollisionShape3D.new()
+		var lbs := BoxShape3D.new()
+		lbs.size = Vector3(lsz.x * 0.85, lsz.y, lsz.z * 0.85)
+		lcs.shape = lbs
+		body.add_child(lcs)
+		lcs.global_transform = Transform3D(lm.global_transform.basis, lm.global_position + Vector3.UP * lsz.y * 0.5)
+		var nm: String = CarModel.SKINS[code].get("name", "")
+		if nm != "":
+			var sp := _route_pos(ls2, side2 * (road_half + 5.0))
+			var lbl := _label3d(node, nm, Vector3(sp.x, ground_h(sp.x, sp.z) + 3.6, sp.z), road_yaw(ls2), 96, Color(1, 0.85, 0.4), 0.02)
+			lbl.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
+			lbl.outline_size = 18
 	# نخيل بين البيوت
 	if region_at(f["s"]) in ["south", "middle", "marsh"]:
 		var palms: Array = []
@@ -1845,7 +1935,15 @@ func _build_checkpoint(f: Dictionary) -> void:
 		_rbox(node, null, s0, side * (road_half + 4.2), 2.7, Vector3(3.2, 0.25, 3.2), _m(Color(0.3, 0.32, 0.25)), 0.0, gy)
 		_rbox(node, null, s0 - 1.31, side * (road_half + 4.2), 1.2, Vector3(1.6, 0.9, 0.06), _m(Color(0.2, 0.3, 0.4), 0.0, 0.5, 0.1), 0.0, gy)
 		# جنود
-		if _place_model(node, "C06", s0 - 3.0, side * (road_half + 2.6), -side * PI / 2.0, gy, 260.0, "soldier") == null:
+		# جنود عراقيين (5 أشكال) + صبات وأكياس رمل ومدرعة واقفة
+		var sold := "soldier_iq_%d" % (1 + (int(s0) + (0 if side > 0 else 2)) % 5)
+		if side > 0.0:
+			_parked_prop(node, body, "st_sandbags", s0 - 6.0, side * (road_half + 3.2), 0.0)
+			_parked_prop(node, body, "st_twall", s0 + 9.0, side * (road_half + 4.0), -side * PI / 2.0)
+			_parked_prop(node, body, "st_twall", s0 + 12.5, side * (road_half + 4.0), -side * PI / 2.0)
+			if int(s0) % 3 == 0:
+				_parked_car(node, "car_apc" if int(s0) % 2 == 0 else "car_truck", s0 + 24.0, side * (road_half + 9.0), 0.0)
+		if _place_model(node, sold, s0 - 3.0, side * (road_half + 2.6), -side * PI / 2.0, gy, 260.0, "soldier") == null and _place_model(node, "C06", s0 - 3.0, side * (road_half + 2.6), -side * PI / 2.0, gy, 260.0, "soldier") == null:
 			var sol := _m(Color(0.35, 0.38, 0.28))
 			var skin := _m(Color(0.75, 0.55, 0.42))
 			_rbox(node, null, s0 - 3.0, side * (road_half + 2.6), 0.0, Vector3(0.5, 1.25, 0.35), sol, 0.0, gy)

@@ -502,6 +502,16 @@ const SKINS := {
 	# قاطرة ومقطورة بدون تكستشر: تنصبغ بالكود (zones) • fit = العرض/الارتفاع/الطول بالمتر
 	"T01": {"yaw": PI, "fit": Vector3(2.42, 3.2, 6.55), "zc": -0.05, "keep_wheels": true, "axles": [-2.18, 1.18, 2.49]},
 	"T04": {"yaw": PI, "zones": {"chassis": 0.3, "cab": -1.0}},
+	# من حزمة IBRA TANK: سيارات واقفة، جنود، بنايات عراقية، معالم، أغراض شارع وطبيعة
+	"car_taxi": {"yaw": PI, "len": 4.4}, "car_minibus": {"yaw": PI, "len": 6.6}, "car_suv": {"yaw": PI, "len": 4.8},
+	"car_apc": {"yaw": PI, "len": 7.6}, "car_truck": {"yaw": PI, "len": 7.2},
+	"soldier_iq_1": {"h": 1.78}, "soldier_iq_2": {"h": 1.8}, "soldier_iq_3": {"h": 1.76}, "soldier_iq_4": {"h": 1.79}, "soldier_iq_5": {"h": 1.77},
+	"bld_house": {}, "bld_shanasheel": {}, "bld_shops": {}, "bld_rural": {"h": 5.5}, "bld_office": {}, "bld_checkpoint": {"h": 3.6},
+	"lm_tower": {"h": 85.0, "name": "برج بغداد"}, "lm_freedom": {"h": 11.0, "name": "نصب الحرية"}, "lm_ishtar": {"h": 22.0, "name": "بوابة عشتار"},
+	"lm_ziggurat": {"h": 24.0, "name": "زقورة أور"}, "lm_malwiya": {"h": 52.0, "name": "ملوية سامراء"}, "lm_hadba": {"h": 45.0, "name": "منارة الحدباء"},
+	"lm_citadel": {"h": 26.0, "name": "قلعة أربيل"}, "lm_dalal": {"h": 9.0, "name": "جسر دلال"},
+	"st_twall": {"h": 3.6}, "st_sandbags": {"h": 1.1}, "st_generator": {"h": 2.4}, "st_pole": {"h": 9.0}, "oil_pump": {"h": 7.0}, "oil_tank": {"h": 16.0},
+	"tree_eucalyptus_lo": {"h": 11.0}, "rocks_set_lo": {"h": 1.6},
 	"C01": {"h": 1.78}, "C02": {"h": 1.74}, "C03": {"h": 1.66},
 	"C04": {"h": 1.76}, "C05": {"h": 1.75}, "C06": {"h": 1.8},
 }
@@ -527,7 +537,7 @@ static func _aabb_of(n: Node3D, xf: Transform3D, acc: Array) -> void:
 
 ## مجسم جاهز: سيارة (طوله = len أو length) أو شخصية (طولها = h). الأرضية y=0 والمركز على x/z.
 ## يرجع null إذا المجسم مو موجود.
-static func skin_node(code: String, length := 0.0, fade := 0.0, paint := Color(0, 0, 0, 0), fit := Vector3.ZERO) -> Node3D:
+static func skin_node(code: String, length := 0.0, fade := 0.0, paint := Color(0, 0, 0, 0), fit := Vector3.ZERO, width := 0.0) -> Node3D:
 	if fade > 0.0 and OS.get_cmdline_user_args().has("--noprops"):
 		return null
 	var ps := _skin_scene(code)
@@ -542,7 +552,9 @@ static func skin_node(code: String, length := 0.0, fade := 0.0, paint := Color(0
 	_aabb_of(inner, Transform3D(Basis(Vector3.UP, spin.rotation.y), Vector3.ZERO), acc)
 	var bb: AABB = acc[0] if acc[0] != null else AABB(Vector3(-0.5, 0, -0.5), Vector3.ONE)
 	var sc := 1.0
-	if info.has("h"):
+	if width > 0.0:
+		sc = width / maxf(bb.size.x, 0.01)
+	elif info.has("h"):
 		sc = float(info["h"]) / maxf(bb.size.y, 0.01)
 	else:
 		var want := length if length > 0.0 else float(info.get("len", 4.5))
@@ -558,6 +570,7 @@ static func skin_node(code: String, length := 0.0, fade := 0.0, paint := Color(0
 	spin.scale = sv
 	var c := bb.get_center()
 	spin.position = Vector3(-c.x * sv.x, -bb.position.y * sv.y, -c.z * sv.z)
+	wrap.set_meta("size", bb.size * sv)
 	if info.has("zones"):
 		_apply_zones(inner, info["zones"], paint if paint.a > 0.0 else Color(0.85, 0.85, 0.85))
 	if fade > 0.0:
@@ -644,6 +657,66 @@ static func _wheel_face_mat(code: String) -> StandardMaterial3D:
 			m.cull_mode = BaseMaterial3D.CULL_DISABLED
 		_face_cache[code] = m
 	return _face_cache[code]
+
+
+## مجسم مخبوز كـ Mesh واحد بالحجم والوضع الصحيح (للنسخ الكثيرة: أشجار، صخور، شجيرات)
+static var _baked := {}
+
+
+static func baked_mesh(code: String) -> ArrayMesh:
+	if _baked.has(code):
+		return _baked[code]
+	var out: ArrayMesh = null
+	var ps := _skin_scene(code)
+	if ps != null:
+		var inst: Node = ps.instantiate()
+		var acc := [null]
+		_aabb_of(inst as Node3D, Transform3D.IDENTITY, acc)
+		if acc[0] != null:
+			var bb: AABB = acc[0]
+			var info: Dictionary = SKINS.get(code, {})
+			var sc := float(info.get("h", 1.0)) / maxf(bb.size.y, 0.001)
+			var c := bb.get_center()
+			var fix := Transform3D(Basis().scaled(Vector3.ONE * sc), Vector3(-c.x * sc, -bb.position.y * sc, -c.z * sc))
+			out = ArrayMesh.new()
+			var stack := [[inst, Transform3D.IDENTITY]]
+			while not stack.is_empty():
+				var it: Array = stack.pop_back()
+				var nd: Node = it[0]
+				var t: Transform3D = it[1]
+				if nd is Node3D:
+					t = t * (nd as Node3D).transform
+				if nd is MeshInstance3D and (nd as MeshInstance3D).mesh != null:
+					var m: Mesh = (nd as MeshInstance3D).mesh
+					var xf := fix * t
+					var nb := xf.basis.inverse().transposed()
+					for si in m.get_surface_count():
+						var arr := m.surface_get_arrays(si)
+						var vs: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+						for i in vs.size():
+							vs[i] = xf * vs[i]
+						arr[Mesh.ARRAY_VERTEX] = vs
+						if arr[Mesh.ARRAY_NORMAL] != null:
+							var ns: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+							for i in ns.size():
+								ns[i] = (nb * ns[i]).normalized()
+							arr[Mesh.ARRAY_NORMAL] = ns
+						if arr[Mesh.ARRAY_TANGENT] != null:
+							var ts: PackedFloat32Array = arr[Mesh.ARRAY_TANGENT]
+							for i in range(0, ts.size(), 4):
+								var tv := (xf.basis * Vector3(ts[i], ts[i + 1], ts[i + 2])).normalized()
+								ts[i] = tv.x
+								ts[i + 1] = tv.y
+								ts[i + 2] = tv.z
+							arr[Mesh.ARRAY_TANGENT] = ts
+						var mat: Material = (nd as MeshInstance3D).get_active_material(si)
+						out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+						out.surface_set_material(out.get_surface_count() - 1, mat)
+				for ch in nd.get_children():
+					stack.append([ch, t])
+		inst.free()
+	_baked[code] = out
+	return out
 
 
 static func _set_range(n: Node, dist: float) -> void:

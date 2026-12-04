@@ -1,0 +1,39 @@
+[remap]
+
+importer="texture"
+type="CompressedTexture2D"
+uid="uid://b20el87d3o6u0"
+path.s3tc="res://.godot/imported/bld_rural_0.webp-44cc80dfecede095b384471df4893932.s3tc.ctex"
+path.etc2="res://.godot/imported/bld_rural_0.webp-44cc80dfecede095b384471df4893932.etc2.ctex"
+metadata={
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
+}
+generator_parameters={
+"md5": "8be3d060bd9e53b79d6741c10a380373"
+}
+
+[deps]
+
+source_file="res://models/bld_rural_0.webp"
+dest_files=["res://.godot/imported/bld_rural_0.webp-44cc80dfecede095b384471df4893932.s3tc.ctex", "res://.godot/imported/bld_rural_0.webp-44cc80dfecede095b384471df4893932.etc2.ctex"]
+
+[params]
+
+compress/mode=2
+compress/high_quality=false
+compress/lossy_quality=0.7
+compress/hdr_compression=1
+compress/normal_map=0
+compress/channel_pack=0
+mipmaps/generate=true
+mipmaps/limit=-1
+roughness/mode=0
+roughness/src_normal=""
+process/fix_alpha_border=true
+process/premult_alpha=false
+process/normal_map_invert_y=false
+process/hdr_as_srgb=false
+process/hdr_clamp_exposure=false
+process/size_limit=1024
+detect_3d/compress_to=1
