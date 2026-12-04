@@ -38,6 +38,10 @@ jobs:
           mkdir -p ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable
           unzip -q -j Godot_v${GODOT_VERSION}-stable_export_templates.tpz "templates/windows_release_x86_64.exe" "templates/version.txt" -d ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable
           rm Godot_v${GODOT_VERSION}-stable_export_templates.tpz
+      - name: Set exe icon on the template (resedit, no Wine)
+        run: |
+          mkdir -p /tmp/resedit && (cd /tmp/resedit && npm i -s resedit@2)
+          NODE_PATH=/tmp/resedit/node_modules node installer/set_exe_icon.js ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable/windows_release_x86_64.exe installer/icon.ico ${{ needs.version.outputs.version }}
       - name: Export Windows exe
         run: |
           mkdir -p build
