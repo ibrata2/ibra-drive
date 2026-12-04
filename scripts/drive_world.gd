@@ -846,6 +846,12 @@ uniform vec3 dirt_color : source_color = vec3(0.45, 0.37, 0.27);
 uniform sampler2D asphalt_tex : source_color, filter_linear_mipmap, repeat_enable, hint_default_white;
 uniform sampler2D asphalt_n : hint_normal, filter_linear_mipmap, repeat_enable;
 uniform sampler2D ground_n : hint_normal, filter_linear_mipmap, repeat_enable;
+// إنارة الطريق بالليل: بقع ضوء تحت أعمدة الإنارة (بدون أضواء حقيقية = خفيفة) + خطوط عاكسة
+uniform float night = 0.0;
+uniform float lamps_on = 1.0;
+uniform float lamp_spacing = 46.0;
+uniform float road_w = 9.0;
+uniform vec3 lamp_color : source_color = vec3(1.0, 0.78, 0.48);
 varying vec3 wpos;
 void vertex() { wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
 void fragment() {
@@ -874,6 +880,17 @@ void fragment() {
 	c *= mix(1.0, 0.6, w);
 	c *= 1.0 - wear * 0.1 * (1.0 - dirt);
 	ALBEDO = pow(c, vec3(2.2));
+	// أقرب عمود: الأعمدة متناوبة يمين ويسار على طول الطريق
+	float k = floor(s / lamp_spacing + 0.5);
+	float ds = s - k * lamp_spacing;
+	float lx = mod(k, 2.0) < 0.5 ? -0.12 : 1.12;
+	float dx = (x - lx) * road_w;
+	float pool = exp(-(ds * ds) / (2.0 * 12.0 * 12.0)) * exp(-(dx * dx) / (2.0 * 7.5 * 7.5));
+	float lit = night * lamps_on * (0.05 + pool * 2.4);
+	vec3 em = (pow(c, vec3(2.2)) * mix(7.0, 1.6, line) + 0.01) * lamp_color * lit;
+	// الخطوط البيضة عاكسة: تبين من بعيد بالليل
+	em += vec3(0.95, 0.93, 0.85) * line * night * 0.06;
+	EMISSION = em * (1.0 - w * 0.4);
 	NORMAL_MAP = mix(texture(asphalt_n, wpos.xz * 0.3).rgb, texture(ground_n, wpos.xz * 0.25).rgb, dirt);
 	NORMAL_MAP_DEPTH = mix(0.9, 0.5, line) * (1.0 - w * 0.6);
 	ROUGHNESS = mix(0.88 - wear * 0.12 * (1.0 - dirt) - line * 0.15, 0.16, w);
@@ -885,6 +902,9 @@ void fragment() {
 	road_shader_mat.set_shader_parameter("asphalt_n", load("res://textures/asphalt_n.png"))
 	road_shader_mat.set_shader_parameter("ground_n", load("res://textures/ground_n.png"))
 	road_shader_mat.set_shader_parameter("dirt", 0.0 if paved else 1.0)
+	road_shader_mat.set_shader_parameter("lamps_on", 1.0 if road_lamps() else 0.0)
+	road_shader_mat.set_shader_parameter("lamp_spacing", LAMP_SPACING)
+	road_shader_mat.set_shader_parameter("road_w", road_half * 2.0)
 	var rp := region_params(route_len * 0.5)
 	road_shader_mat.set_shader_parameter("dirt_color", (rp["g1"] as Color).darkened(0.15))
 	road_shader_mat.set_shader_parameter("snow", clampf(base_snow, 0.0, 1.0) * 0.6)
@@ -1427,7 +1447,47 @@ func _build_road_seg(i: int) -> Node3D:
 	mi.material_override = road_shader_mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
+	if road_lamps():
+		var xfs: Array[Transform3D] = []
+		var k0 := int(ceil(s0 / LAMP_SPACING))
+		var k1 := int(floor((s1 - 0.001) / LAMP_SPACING))
+		for kk in range(k0, k1 + 1):
+			var ls := kk * LAMP_SPACING
+			if ls < 30.0 or ls > route_len - 30.0 or _lamp_blocked(ls, 26.0):
+				continue
+			var u := -(w + 1.7) if kk % 2 == 0 else (w + 1.7)
+			var p := _route_pos(ls, u)
+			var yaw := road_yaw(ls) + (PI / 2.0 if u < 0.0 else -PI / 2.0)
+			xfs.append(Transform3D(Basis(Vector3.UP, yaw), Vector3(p.x, ground_h(p.x, p.z) - 0.05, p.z)))
+		if not xfs.is_empty():
+			for part in [["lamp", prop_mats["lamp"]], ["lamp_head", lamp_head_mat]]:
+				var mm := MultiMesh.new()
+				mm.transform_format = MultiMesh.TRANSFORM_3D
+				mm.mesh = prop_meshes[part[0]][0]
+				mm.instance_count = xfs.size()
+				for q in xfs.size():
+					mm.set_instance_transform(q, xfs[q])
+				var mmi := MultiMeshInstance3D.new()
+				mmi.multimesh = mm
+				mmi.material_override = part[1]
+				mmi.visibility_range_end = 900.0
+				mi.add_child(mmi)
 	return mi
+
+
+const LAMP_SPACING := 46.0
+
+
+## أعمدة إنارة على طول الطرق المبلطة (مو بطرق الصحراء والأهوار الترابية)
+func road_lamps() -> bool:
+	return paved and not (style in ["desert", "marsh"])
+
+
+func _lamp_blocked(s: float, r: float) -> bool:
+	for f in features:
+		if f["type"] in ["town", "check", "fuel", "food", "garage", "bridge", "depot", "camp"] and absf(float(f["s"]) - s) < r + (130.0 if f["type"] == "town" else 25.0):
+			return true
+	return false
 
 
 # ================================================================ المعالم الثابتة
@@ -2406,6 +2466,8 @@ func _update_npcs(delta: float) -> void:
 
 func _process(delta: float) -> void:
 	_update_npcs(delta)
+	if road_shader_mat and Engine.get_process_frames() % 4 == 0:
+		road_shader_mat.set_shader_parameter("night", clampf((0.55 - _day_factor()) / 0.4, 0.0, 1.0))
 	if car == null:
 		return
 	super(delta)

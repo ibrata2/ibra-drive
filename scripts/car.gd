@@ -46,6 +46,7 @@ var fuel_mult := 1.0
 
 
 func setup(id: String, paint: Color) -> void:
+	add_to_group("player_car")
 	car_id = id
 	stats = Game.car_stats(id)
 	mass = stats["mass"]
@@ -94,14 +95,15 @@ func setup(id: String, paint: Color) -> void:
 	for hp in model["head_pos"]:
 		var sl := SpotLight3D.new()
 		sl.position = hp
-		sl.spot_range = 55.0
-		sl.spot_angle = 32.0
-		sl.spot_attenuation = 0.8
-		sl.light_energy = 7.0
+		sl.spot_range = 95.0
+		sl.spot_angle = 36.0
+		sl.spot_attenuation = 0.55
+		sl.spot_angle_attenuation = 1.6
+		sl.light_energy = 26.0
 		sl.light_color = Color(1, 0.95, 0.82)
 		sl.shadow_enabled = false
 		sl.visible = false
-		sl.rotation = Vector3(-0.08, 0, 0)
+		sl.rotation = Vector3(-0.055, 0, 0)
 		add_child(sl)
 		headlights.append(sl)
 
