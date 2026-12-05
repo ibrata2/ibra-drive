@@ -53,12 +53,29 @@ jobs:
           sudo apt-get update -q && sudo apt-get install -y -q nsis
           makensis -V2 -DVERSION=${{ needs.version.outputs.version }} installer/ibra_drive.nsi
           ls -la build
+      - name: Package ZIP (setup + welcome + install guide)
+        run: |
+          V=${{ needs.version.outputs.version }}
+          SETUP="IBRA_DRIVE_Setup_${V}.exe"
+          D="build/zip/IBRA DRIVE ${V}"
+          mkdir -p "$D"
+          cp "build/${SETUP}" "$D/"
+          # ملفات نصية بترميز UTF-8 مع BOM ونهايات أسطر ويندوز حتى تنفتح عربي صح بالمفكرة
+          for pair in "welcome.txt:ترحيب.txt" "install.txt:طريقة التنصيب.txt"; do
+            src="installer/zip/${pair%%:*}"; dst="$D/${pair##*:}"
+            printf '\xEF\xBB\xBF' > "$dst"
+            sed -e "s/{VERSION}/${V}/g" -e "s/{SETUP}/${SETUP}/g" "$src" | sed 's/$/\r/' >> "$dst"
+          done
+          # بايثون zipfile يعلّم الأسماء كـ UTF-8 حتى تنقرى الأسماء العربية صح بويندوز
+          python3 -c "import zipfile,os,sys; z=zipfile.ZipFile(sys.argv[1],'w',zipfile.ZIP_DEFLATED,compresslevel=9); r='build/zip'; [z.write(os.path.join(d,f),os.path.relpath(os.path.join(d,f),r)) for d,_,fs in os.walk(r) for f in fs]; z.close()" "build/IBRA_DRIVE_${V}.zip"
+          unzip -l "build/IBRA_DRIVE_${V}.zip"
       - uses: actions/upload-artifact@v4
         with:
           name: windows
           path: |
             build/IBRA_DRIVE_Setup_${{ needs.version.outputs.version }}.exe
             build/IBRA_DRIVE.exe
+            build/IBRA_DRIVE_${{ needs.version.outputs.version }}.zip
 
   android:
     needs: version
@@ -169,6 +186,7 @@ jobs:
           fail_on_unmatched_files: false
           files: |
             dist/windows/IBRA_DRIVE_Setup_${{ needs.version.outputs.version }}.exe
+            dist/windows/IBRA_DRIVE_${{ needs.version.outputs.version }}.zip
             dist/windows/IBRA_DRIVE.exe
             dist/android/IBRA_DRIVE_${{ needs.version.outputs.version }}.apk
             dist/ios/IBRA_DRIVE_${{ needs.version.outputs.version }}_unsigned.ipa
