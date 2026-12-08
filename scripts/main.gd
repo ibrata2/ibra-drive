@@ -88,6 +88,11 @@ func _debug_args(args: PackedStringArray) -> void:
 		elif a.begins_with("--steer="):
 			var s := float(a.get_slice("=", 1))
 			Input.action_press("steer_right" if s > 0 else "steer_left", absf(s))
+	for a in args:
+		if a.begins_with("--test-smash"):
+			_smash_later(a.get_slice("=", 1) if "=" in a else "")
+	if shot != "" and args.has("--log"):
+		_log_loop()
 	if shot != "":
 		await get_tree().create_timer(t).timeout
 		for a in args:
@@ -103,8 +108,24 @@ func _debug_args(args: PackedStringArray) -> void:
 		var img := get_viewport().get_texture().get_image()
 		img.save_png(shot)
 		print("SHOT SAVED ", shot)
+		if current and "car" in current and current.car:
+			print("CAR speed=%.1f pos=%s grounded=%d debris=%d" % [current.car.speed, str(current.car.global_position.round()), current.car.grounded_count, current.debris.size() if "debris" in current else -1])
 		print("STATS draw_calls=%d primitives=%d objects=%d vram_mb=%.0f" % [Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME), Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME), Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0])
 		get_tree().quit()
+
+
+func _smash_later(kind: String) -> void:
+	await get_tree().create_timer(5.0).timeout
+	if current and current.has_method("debug_smash"):
+		current.debug_smash(kind)
+
+
+func _log_loop() -> void:
+	while true:
+		await get_tree().create_timer(0.5).timeout
+		if current and "car" in current and current.car:
+			var c = current.car
+			print("LOG t=%.1f spd=%.1f y=%.2f gr=%d up=%.2f fps=%d" % [Time.get_ticks_msec() / 1000.0, c.speed, c.global_position.y, c.grounded_count, c.global_basis.y.y, Engine.get_frames_per_second()])
 
 
 func _on_scene_requested(scene_name: String, arg: Variant) -> void:

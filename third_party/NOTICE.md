@@ -9,3 +9,5 @@
 - Visual polish follows the OpenMotion game references (game-feel-craft, game-stylization,
   game-textures, game-3d-animation, review-rubric) from the same repository.
 - `textures/*.png` are procedurally generated for this game (seamless fBm + Sobel normals).
+- Physics uses **Jolt Physics** (https://github.com/jrouwe/JoltPhysics) by Jorrit Rouwe,
+  MIT License, as built into Godot Engine 4.4 (https://godotengine.org, MIT License).

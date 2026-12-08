@@ -2151,7 +2151,9 @@ const SHATTER_COLORS := {
 	"crystals": [Color(0.75, 0.35, 1.0), Color(0.9, 0.6, 1.0)],
 	"building": [Color(0.78, 0.72, 0.62), Color(0.6, 0.6, 0.62), Color(0.3, 0.38, 0.45)],
 }
-const MAX_DEBRIS := 360
+## مع Jolt نكدر نشيل قطع أكثر بكثير؛ الموبايل يبقى أخف
+var MAX_DEBRIS := 360 if OS.has_feature("mobile") else 1000
+var FX_MUL := 1.0 if OS.has_feature("mobile") else 1.8
 
 var debris: Array = []
 var bursts: Array = []
@@ -2250,6 +2252,12 @@ func _debris_mat(c: Color) -> StandardMaterial3D:
 func _register_debris(rb: RigidBody3D, life: float) -> void:
 	rb.set_meta("born", Time.get_ticks_msec() / 1000.0)
 	rb.set_meta("life", life)
+	# Jolt يدفع الأجسام المتداخلة بقوة: القطع ما تصطدم بالسيارة أول لحظة حتى ما ترجّعها لورا
+	if car and rb.is_inside_tree():
+		rb.add_collision_exception_with(car)
+		get_tree().create_timer(0.45).timeout.connect(func():
+			if is_instance_valid(rb) and is_instance_valid(car):
+				rb.remove_collision_exception_with(car))
 	debris.append(rb)
 	while debris.size() > MAX_DEBRIS:
 		var old = debris.pop_front()
@@ -2389,13 +2397,13 @@ func _shatter(info: Dictionary, dir: Vector3, spd: float) -> void:
 		sz = Vector3(d.x * 2.0 * sc.x, d.y * sc.y, d.x * 2.0 * sc.x)
 	var cols: Array = SHATTER_COLORS.get(kind, [Color(0.6, 0.55, 0.5)])
 	var big := sz.length() > 4.0
-	var n := 22 if big else 9
+	var n := int((22 if big else 9) * FX_MUL)
 	var rot := t.basis.orthonormalized()
 	var k := clampf(sz.length() / 8.0, 0.35, 1.0)
 	for i in n:
 		var csize := Vector3(rng.randf_range(0.5, 1.5), rng.randf_range(0.3, 1.0), rng.randf_range(0.3, 1.3)) * k
 		var lp := Vector3(rng.randf_range(-0.42, 0.42) * sz.x, rng.randf_range(0.15, 0.9) * sz.y, rng.randf_range(-0.42, 0.42) * sz.z)
-		var rb := _chunk(csize, cols[i % cols.size()], t.origin + rot * lp, 50.0 * k, Basis.from_euler(Vector3(rng.randf(), rng.randf(), rng.randf()) * TAU), 16.0)
+		var rb := _chunk(csize, cols[i % cols.size()], t.origin + rot * lp, 50.0 * k, Basis.from_euler(Vector3(rng.randf(), rng.randf(), rng.randf()) * TAU), 30.0)
 		var out := (rot * lp - Vector3(0, sz.y * 0.4, 0)).normalized()
 		rb.apply_central_impulse((dir * spd * 0.5 + out * 3.5 + Vector3(0, rng.randf_range(2.0, 5.0), 0)) * rb.mass)
 		rb.apply_torque_impulse(Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1)) * rb.mass * 1.5)
@@ -2431,7 +2439,7 @@ func _bricks(info: Dictionary, dir: Vector3, spd: float) -> void:
 		var shade := 0.9 + float((i * 7) % 5) * 0.035
 		var rb := _chunk((br[1] as Vector3) - Vector3(0.02, 0.02, 0.0), Color(bc.r * shade, bc.g * shade, bc.b * shade), p, 25.0, rot, 30.0)
 		var dd := Vector2(p.x - impact.x, p.z - impact.z).length()
-		var f := clampf(1.0 - dd / 3.2, 0.0, 1.0)
+		var f := clampf(1.0 - dd / (3.2 if FX_MUL < 1.5 else 4.2), 0.0, 1.0)
 		if f > 0.0:
 			rb.apply_central_impulse((dir * spd * 0.7 * f + Vector3(rng.randf_range(-1, 1), 2.5 * f, rng.randf_range(-1, 1))) * rb.mass)
 		else:
@@ -2471,7 +2479,7 @@ func _push(info: Dictionary, dir: Vector3, spd: float) -> void:
 ## عمارة: ينهدم جزء من الواجهة وين ما ضربت
 func _dent(cs: CollisionShape3D, info: Dictionary, dir: Vector3, spd: float) -> void:
 	var holes: int = info.get("holes", 0)
-	if holes >= 4:
+	if holes >= (4 if OS.has_feature("mobile") else 8):
 		return
 	info["holes"] = holes + 1
 	cs.set_meta("prop", info)
@@ -2509,9 +2517,9 @@ func _dent(cs: CollisionShape3D, info: Dictionary, dir: Vector3, spd: float) -> 
 		mi.rotation.z = rng.randf_range(-0.4, 0.4)
 		hole.add_child(mi)
 	var cols: Array = SHATTER_COLORS["building"]
-	for j in 14:
+	for j in int(14 * FX_MUL):
 		var p := fp + normal * 0.6 + Vector3(rng.randf_range(-1.5, 1.5), rng.randf_range(-1.0, 1.3), rng.randf_range(-1.5, 1.5)) * Vector3(1 - absf(normal.x), 1, 1 - absf(normal.z))
-		var rb := _chunk(Vector3(rng.randf_range(0.3, 0.9), rng.randf_range(0.25, 0.7), rng.randf_range(0.3, 0.8)), cols[j % cols.size()], p, 30.0, Basis.from_euler(Vector3(rng.randf(), rng.randf(), rng.randf()) * TAU), 18.0)
+		var rb := _chunk(Vector3(rng.randf_range(0.3, 0.9), rng.randf_range(0.25, 0.7), rng.randf_range(0.3, 0.8)), cols[j % cols.size()], p, 30.0, Basis.from_euler(Vector3(rng.randf(), rng.randf(), rng.randf()) * TAU), 32.0)
 		rb.apply_central_impulse((normal * rng.randf_range(2.0, 5.0) - dir * spd * 0.1 + Vector3(0, rng.randf_range(1.0, 3.0), 0)) * rb.mass)
 	var rub_rot := Basis.looking_at(normal, Vector3.UP)
 	_rubble(Vector3(fp.x, h_at(fp.x, fp.z), fp.z) + normal * 1.6, rub_rot, Vector2(3.5, 2.5), cols)
@@ -2930,3 +2938,32 @@ func _test_rescue() -> void:
 	print("RESCUE pit_depth=", snappedf(bh, 0.1), " moved=", snappedf(before.distance_to(after), 0.1), " normal=", snappedf(normal_at(after.x, after.z).y, 0.01), " ms=", Time.get_ticks_msec() - t0)
 	await get_tree().create_timer(2.0).timeout
 	print("AFTER2s moved_since=", snappedf(after.distance_to(car.global_position), 0.1), " flipped=", car.is_flipped())
+
+
+## أداة فحص للمطوّر: --test-smash[=kind] يوجّه السيارة على أقرب غرض قابل للتكسير بسرعة 70 كم/س
+func debug_smash(want := "") -> void:
+	if props_body == null or car == null:
+		print("SMASH none")
+		return
+	var best: CollisionShape3D = null
+	var bd := 1e9
+	for c in props_body.get_children():
+		if c is CollisionShape3D and c.has_meta("prop") and not c.has_meta("broken"):
+			var k: String = c.get_meta("prop")["kind"]
+			if not BREAK.has(k) or (want != "" and k != want) or (want == "" and BREAK[k][0] in ["push", "dent"]):
+				continue
+			var d := car.global_position.distance_to(c.global_position)
+			if d < bd:
+				bd = d
+				best = c
+	if best == null:
+		print("SMASH none")
+		return
+	var tp := best.global_position
+	var from := tp + Vector3(9, 0, 0)
+	from.y = h_at(from.x, from.z) + 1.2
+	car.global_transform = Transform3D(Basis.looking_at((tp - from) * Vector3(1, 0, 1), Vector3.UP), from)
+	car.linear_velocity = (tp - from).normalized() * Vector3(1, 0, 1) * 19.5
+	car.angular_velocity = Vector3.ZERO
+	cam.global_position = from + Vector3(-8, 9, 8)
+	print("SMASH ", best.get_meta("prop")["kind"], " at ", tp.round())
