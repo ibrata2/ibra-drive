@@ -1520,7 +1520,11 @@ func _spawn_car() -> void:
 	audio = AudioScript.new()
 	add_child(audio)
 	if Game.is_mobile():
-		add_child(preload("res://scripts/touch_controls.gd").new())
+		var touch := preload("res://scripts/touch_controls.gd").new()
+		add_child(touch)
+		for button in touch.get_children():
+			if button is TouchScreenButton and button.action in ["accelerate", "brake"]:
+				car.touch_pedals[StringName(button.action)] = button
 		hud.hint.visible = false
 		hud.minimap.call_deferred("set_position", hud.minimap.position + Vector2(0, -270))
 
