@@ -193,6 +193,7 @@ func _ready() -> void:
 	if debug_fps:
 		print("STREAM sync tiles=%d ms=%d" % [tiles.size(), Time.get_ticks_msec() - t0])
 	_setup_cargo_and_trailers()
+	_build_gfx()
 	mhud = MissionHud.new()
 	mhud.world = self
 	add_child(mhud)
@@ -1017,6 +1018,7 @@ func _build_tracks() -> void:
 	m.albedo_color = Color(tc.r, tc.g, tc.b, 0.42)
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	m.roughness = 1.0
+	track_mat = m
 	mmi.material_override = m
 	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mmi.custom_aabb = AABB(Vector3(-3000, -300, -route_len - 3000), Vector3(6000, 900, route_len + 6000))
@@ -1762,6 +1764,7 @@ func _place_model(parent: Node3D, code: String, s: float, u: float, turn := 0.0,
 		var info: Dictionary = CarModel.SKINS.get(code, {})
 		var rig := HumanoidRig.load_character(code, float(info.get("h", 1.76)))
 		if rig != null:
+			Gfx.skin_sss(rig)
 			parent.add_child(rig)
 			var p0 := _route_pos(s, u)
 			var gy0: float = ground_h(p0.x, p0.z) if y == null else float(y)
@@ -1772,6 +1775,8 @@ func _place_model(parent: Node3D, code: String, s: float, u: float, turn := 0.0,
 	var n := CarModel.skin_node(code, 0.0, fade)
 	if n == null:
 		return null
+	if code.begins_with("C"):
+		Gfx.skin_sss(n)
 	parent.add_child(n)
 	var p := _route_pos(s, u)
 	var gy: float = ground_h(p.x, p.z) if y == null else float(y)

@@ -19,11 +19,17 @@ void sky() {
 	if (d.y < 0.0) {
 		col = mix(horizon_color, ground_color, clamp(-d.y * 5.0, 0.0, 1.0));
 	}
+	// 06 HDRI Lighting: السما نفسها مصدر ضو بقيم HDR (أعلى من 1) — هالة الشمس تدخل بخريطة الانعكاس والإضاءة المحيطة
+	float sd = LIGHT0_ENABLED ? dot(d, LIGHT0_DIRECTION) : -1.0;
+	float halo = pow(max(sd, 0.0), 8.0) * 0.35 + pow(max(sd, 0.0), 48.0) * 0.5;
+	// توهج الأفق ناحية الشمس (Mie) يقوى وقت الشروق والغروب
+	float low_sun = LIGHT0_ENABLED ? 1.0 - smoothstep(0.0, 0.35, LIGHT0_DIRECTION.y) : 0.0;
+	col += sun_color * halo * sun_visible * (0.6 + low_sun * 1.4) * (1.0 - smoothstep(0.0, 0.5, abs(d.y)) * 0.5);
+	col *= 1.0 + (1.0 - abs(d.y)) * 0.18;
 	if (AT_CUBEMAP_PASS == false) {
 		// الشمس
 		if (LIGHT0_ENABLED) {
-			float sd = dot(d, LIGHT0_DIRECTION);
-			col += sun_color * (smoothstep(0.9993, 0.9997, sd) * 6.0 + pow(max(sd, 0.0), 180.0) * 0.6) * sun_visible;
+			col += sun_color * (smoothstep(0.9993, 0.9997, sd) * 14.0 + pow(max(sd, 0.0), 180.0) * 0.6) * sun_visible;
 		}
 		if (LIGHT1_ENABLED) {
 			float md = dot(d, LIGHT1_DIRECTION);
@@ -40,7 +46,10 @@ void sky() {
 		float c = fbm(uv * 1.3);
 		float cov = smoothstep(1.0 - clouds * 0.9 - 0.12, 1.0 - clouds * 0.9 + 0.25, c + clouds * 0.35);
 		cov *= smoothstep(0.0, 0.18, d.y);
-		col = mix(col, cloud_color * (0.82 + c * 0.25), cov * 0.92);
+		// الغيمة تضوي من جهة الشمس وتغمق من تحت
+		float lit = 0.82 + c * 0.25 + max(sd, 0.0) * 0.35 * sun_visible;
+		vec3 cc = cloud_color * lit + sun_color * pow(max(sd, 0.0), 6.0) * 0.4 * sun_visible * (1.0 - c);
+		col = mix(col, cc, cov * 0.92);
 	}
 	COLOR = col;
 }

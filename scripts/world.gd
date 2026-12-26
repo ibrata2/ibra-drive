@@ -19,6 +19,7 @@ const WaterShader := preload("res://shaders/water.gdshader")
 const GrassShader := preload("res://shaders/grass.gdshader")
 const BuildingShader := preload("res://shaders/building.gdshader")
 const SkyShader := preload("res://shaders/sky.gdshader")
+const Gfx := preload("res://scripts/gfx.gd")
 const HudScript := preload("res://scripts/hud.gd")
 const CamScript := preload("res://scripts/drone_cam.gd")
 const AudioScript := preload("res://scripts/audio.gd")
@@ -79,6 +80,8 @@ var snow_fx: GPUParticles3D
 var sand_fx: GPUParticles3D
 var ambient_fx: GPUParticles3D
 var track_mm: MultiMesh
+var track_mat: StandardMaterial3D
+var gfx: Node
 var track_count := 0
 var track_last: Array = []
 var ring: MeshInstance3D
@@ -153,6 +156,7 @@ func _ready() -> void:
 	_build_tracks()
 	_spawn_birds()
 	_spawn_car()
+	_build_gfx()
 	_build_minimap_tex()
 	_update_daylight(0.0)
 	hud.toast("أهلاً بيك في %s" % place["name"], Color(1, 0.86, 0.5), 4.0)
@@ -534,6 +538,13 @@ func _prop_material(grassy: bool, kind: String) -> Material:
 	m.vertex_color_is_srgb = true
 	m.roughness = 0.85
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	if kind in FOLIAGE_KINDS:
+		# 07 Subsurface Scattering: الضو يعبر من الأوراق (تتوهج لما الشمس وراها)
+		m.backlight_enabled = true
+		m.backlight = Color(0.32, 0.36, 0.18)
+		if Gfx.high_quality():
+			m.subsurf_scatter_enabled = true
+			m.subsurf_scatter_strength = 0.18
 	if kind == "crystals":
 		m.emission_enabled = true
 		m.emission = Color(0.6, 0.25, 0.9)
@@ -1208,6 +1219,16 @@ func _collect(it: Dictionary) -> void:
 			audio.play("rare", 0.0)
 
 
+const FOLIAGE_KINDS := ["tree", "tree_big", "pine", "pine_snow", "bush", "palm", "reeds", "dry_bush", "cactus", "flowers"]
+
+
+## حزمة الرسوم المتقدمة (scripts/gfx.gd)
+func _build_gfx() -> void:
+	gfx = Gfx.new()
+	add_child(gfx)
+	gfx.setup(self)
+
+
 # ================================================================ البيئة
 func _build_environment() -> void:
 	var we := WorldEnvironment.new()
@@ -1456,6 +1477,7 @@ func _build_tracks() -> void:
 	m.albedo_color = Color(tc.r, tc.g, tc.b, 0.42)
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	m.roughness = 1.0
+	track_mat = m
 	mmi.material_override = m
 	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mmi.custom_aabb = AABB(Vector3(-SIZE, -100, -SIZE), Vector3(SIZE * 2, 300, SIZE * 2))
@@ -2043,7 +2065,8 @@ func _update_daylight(_delta: float) -> void:
 	env.ambient_light_energy = lerpf(0.7, 0.8, day)
 	env.ambient_light_sky_contribution = lerpf(0.2, 0.55, day)
 	env.fog_light_color = hz
-	env.fog_density = wcur["fog"] * (1.0 + (1.0 - day) * 0.3)
+	# الضباب العادي يخف بالحاسبة لأن الضباب الحجمي صار يسوي الشغل
+	env.fog_density = wcur["fog"] * (1.0 + (1.0 - day) * 0.3) * (0.55 if env.volumetric_fog_enabled else 1.0)
 	env.fog_light_energy = lerpf(0.3, 1.0, day)
 	# الأضواء الليلية
 	var dark: bool = day < 0.35 or (wcur["fog"] > 0.02) or (light_w < 0.35 and day < 0.7)
@@ -2648,6 +2671,9 @@ func _hit_structure(rec: Dictionary, v: Vector3) -> void:
 	var dir := Vector3(v.x, 0, v.z)
 	dir = dir.normalized() if dir.length() > 0.1 else -car.global_basis.z
 	var impact := car.global_position + dir * 2.2 + Vector3(0, 0.6, 0)
+	# شرار من الحديد لما الصدمة قوية
+	if spd * 3.6 > 30.0:
+		_sparks(impact)
 	var radius := 1.3 + spd * 0.075
 	var broke := 0
 	var wood: bool = rec["kind"] != "house"

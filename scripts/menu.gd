@@ -105,7 +105,17 @@ func _build_ui() -> void:
 	var b_school := UIKit.button(school_txt, Color(0.15, 0.48, 0.3), 24, 62)
 	b_school.pressed.connect(func(): Game.goto("school"))
 	v.add_child(b_school)
-	var b_quit := UIKit.button("خروج", Color(0.2, 0.21, 0.25), 20, 50)
+	if not Game.is_mobile():
+		# جودة الرسوم: عالية (ضباب حجمي، ضبابية حركة، ظلال ناعمة...) أو عادية للحاسبات الضعيفة
+		var gq := UIKit.button("", Color(0.3, 0.24, 0.45), 18, 46)
+		var gq_txt := func(): gq.text = "الرسوم: عالية  (ضباب حجمي، ضبابية حركة، ظلال ناعمة)" if Game.data.get("gfx_hq", true) else "الرسوم: عادية  (للحاسبات الضعيفة)"
+		gq_txt.call()
+		gq.pressed.connect(func():
+			Game.data["gfx_hq"] = not bool(Game.data.get("gfx_hq", true))
+			Game.save_game()
+			gq_txt.call())
+		v.add_child(gq)
+	var b_quit :=UIKit.button("خروج", Color(0.2, 0.21, 0.25), 20, 50)
 	b_quit.pressed.connect(func(): get_tree().quit())
 	v.add_child(b_quit)
 	var sp := Control.new()
@@ -113,7 +123,7 @@ func _build_ui() -> void:
 	v.add_child(sp)
 	var info := UIKit.label("فلوس %d  •  السمعة %d (%s)  •  مستوى الاستكشاف %d" % [int(Game.data["coins"]), Jobs.rep(), Jobs.rep_title(), Game.level()], 17, Color(1, 0.82, 0.35))
 	v.add_child(info)
-	var ver := UIKit.label("v3.0.0  •  برمجة وتطوير إبراهيم الخزرجي\nتطبيقاتي: ibraprogram.netlify.app  •  تليكرام: t.me/ibraprogram  •  تيك توك: ibraprogram", 15, Color(0.62, 0.65, 0.72))
+	var ver := UIKit.label("v3.1.0  •  برمجة وتطوير إبراهيم الخزرجي\nتطبيقاتي: ibraprogram.netlify.app  •  تليكرام: t.me/ibraprogram  •  تيك توك: ibraprogram", 15, Color(0.62, 0.65, 0.72))
 	v.add_child(ver)
 
 
