@@ -35,7 +35,7 @@ var _sounds := {}
 
 
 func _ready() -> void:
-	process_mode = Node.PROCESS_MODE_ALWAYS
+	process_mode = Node.PROCESS_MODE_PAUSABLE
 	for p in [engine_player, amb_player]:
 		var g := AudioStreamGenerator.new()
 		g.mix_rate = RATE

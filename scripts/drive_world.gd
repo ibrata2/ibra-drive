@@ -888,7 +888,7 @@ void fragment() {
 	// أقرب عمود: الأعمدة متناوبة يمين ويسار على طول الطريق
 	float k = floor(s / lamp_spacing + 0.5);
 	float ds = s - k * lamp_spacing;
-	float lx = mod(k, 2.0) < 0.5 ? -0.12 : 1.12;
+	float lx = mod(k, 2.0) < 0.5 ? 0.20 : 0.80;
 	float dx = (x - lx) * road_w;
 	float pool = exp(-(ds * ds) / (2.0 * 12.0 * 12.0)) * exp(-(dx * dx) / (2.0 * 7.5 * 7.5));
 	float lit = night * lamps_on * (0.05 + pool * 2.4);
@@ -1463,7 +1463,7 @@ func _build_road_seg(i: int) -> Node3D:
 				continue
 			var u := -(w + 1.7) if kk % 2 == 0 else (w + 1.7)
 			var p := _route_pos(ls, u)
-			var yaw := road_yaw(ls) + (PI / 2.0 if u < 0.0 else -PI / 2.0)
+			var yaw := road_yaw(ls) + (-PI / 2.0 if u < 0.0 else PI / 2.0)
 			xfs.append(Transform3D(Basis(Vector3.UP, yaw), Vector3(p.x, ground_h(p.x, p.z) - 0.05, p.z)))
 		if not xfs.is_empty():
 			for part in [["lamp", prop_mats["lamp"]], ["lamp_head", lamp_head_mat]]:
@@ -1681,7 +1681,7 @@ func _build_depot(f: Dictionary) -> void:
 
 func _lamp(parent: Node3D, s: float, u: float, gy: float, light := false) -> void:
 	var p := _route_pos(s, u)
-	var yaw := road_yaw(s) + (PI / 2.0 if u < 0.0 else -PI / 2.0)
+	var yaw := road_yaw(s) + (-PI / 2.0 if u < 0.0 else PI / 2.0)
 	var xf := Transform3D(Basis(Vector3.UP, yaw), Vector3(p.x, gy, p.z))
 	var mi := MeshInstance3D.new()
 	mi.mesh = prop_meshes["lamp"][0]
