@@ -238,6 +238,11 @@ func rest_stop(id: String, s_a: float) -> Dictionary:
 		tr.root.position = Vector3(0, 0, -0.3)
 		n.add_child(tr.root)
 		_place(n, mid - 60.0 + i * 40.0, dr + 18.0, 0.45)
+	# سيارات الزبائن واقفة بالساحة (تصاميمك)
+	var lot := ["explorer", "monster", "buggy", "pickup", "suv", "stuta", "sedan"]
+	for i in lot.size():
+		var c := Models.car(lot[i], Color.WHITE)
+		_place(c.root, mid - 27.0 + i * 8.5, dr + 40.0, PI * 0.5 if i % 2 == 0 else -PI * 0.5)
 	# المطعم: بناية بأقواس ولوحة نيون
 	var rest := Node3D.new()
 	_place(rest, mid, dr + 52.0, PI)

@@ -130,6 +130,9 @@ static func prop_mesh(name: String) -> Mesh:
 
 static func try_glb(file: String) -> Node3D:
 	var p := "res://truck/models/" + file
+	if not ResourceLoader.exists(p):
+		# داخل IBRA DRIVE: نفس التصاميم موجودة بمجلد مجسماته فما نكررها
+		p = "res://" + "models/" + file.get_file()
 	if ResourceLoader.exists(p):
 		var ps: PackedScene = load(p)
 		if ps:
@@ -438,7 +441,52 @@ const CAR_TYPES := {
 	"kia_cargo": {"len": 5.2, "w": 1.9, "h": 2.3, "v": 0.75},
 	"oil_tanker": {"len": 9.5, "w": 2.4, "h": 3.2, "v": 0.7},
 	"police": {"len": 5.2, "w": 1.9, "h": 1.85, "v": 1.1},
+	"explorer": {"len": 7.2, "w": 2.4, "h": 3.0, "v": 0.8},
+	"monster": {"len": 5.0, "w": 2.6, "h": 2.8, "v": 0.9},
+	"buggy": {"len": 3.6, "w": 1.8, "h": 1.6, "v": 1.0},
+	"stuta": {"len": 3.4, "w": 1.4, "h": 1.8, "v": 0.5},
+	"lorry": {"len": 7.2, "w": 2.4, "h": 3.0, "v": 0.75},
 }
+
+
+## تصاميمك (مكتبة IBRA) لكل نوع سيارة بالشارع • nw = التصميم بدون عجلات فنضيفها
+const CAR_GLB := {
+	"sedan": ["A02", "A03", "A05", "A06", "A04"],
+	"taxi": ["V04", "car_taxi"],
+	"suv": ["A01", "car_suv", "D04"],
+	"pickup": ["D01", "V03"],
+	"kia_bus": ["car_minibus"],
+	"coaster": ["car_minibus"],
+	"kia_cargo": ["V03"],
+	"police": ["D01"],
+	"explorer": ["D06"], "monster": ["D07"], "buggy": ["D02"], "stuta": ["V02"], "lorry": ["car_truck"],
+}
+const CAR_NW := {"D01": [0.42, -1.45, 1.55, 0.86], "D02": [0.4, -1.2, 1.15, 0.8], "D04": [0.44, -1.4, 1.4, 0.86],
+	"D06": [0.55, -2.4, 2.1, 1.0], "D07": [0.85, -1.5, 1.5, 1.1]}
+static var _car_pick := 0
+
+
+## سيارة بتصميم GLB من مكتبتك؛ إذا ما لكيناه نرجع للمربعات
+static func _car_glb(kind: String, L: float, W: float) -> Dictionary:
+	var list: Array = CAR_GLB.get(kind, [])
+	if list.is_empty():
+		return {}
+	_car_pick += 1
+	var code: String = list[_car_pick % list.size()]
+	var g := try_glb("cars/%s.glb" % code)
+	if g == null:
+		return {}
+	var f := fit_glb(g, L, -L * 0.5, true)
+	var res := {"node": f, "code": code}
+	if CAR_NW.has(code):
+		var nw: Array = CAR_NW[code]
+		var wr: float = nw[0] * L / 4.6 if code != "D07" else nw[0]
+		for z in [nw[1], nw[2]]:
+			for sx in [-1.0, 1.0]:
+				var w := wheel(wr, wr * 0.6)
+				w.position = Vector3(sx * nw[3] * W / 1.8, wr, z * L / 4.6)
+				f.add_child(w)
+	return res
 
 
 static func car(kind: String, col := Color.WHITE) -> Dictionary:
@@ -451,6 +499,22 @@ static func car(kind: String, col := Color.WHITE) -> Dictionary:
 	var res := {"root": root, "wheels": [], "brake": [], "siren": [], "len": L, "w": W}
 	var dark := mat(Color(0.06, 0.06, 0.07), 0.2, 0.6)
 	var r := 0.34 if L < 6.0 else 0.48
+	var gl := _car_glb(kind, L, W)
+	if not gl.is_empty():
+		root.add_child(gl.node)
+		res.glb = gl.code
+		if kind == "police":
+			var blue := mat(Color(0.05, 0.2, 0.65), 0.3, 0.4)
+			for sx in [-1.0, 1.0]:
+				box(root, Vector3(0.02, 0.2, L * 0.8), Vector3(sx * (W * 0.5 + 0.02), 0.9, 0), blue)
+				label(root, "شرطة", Vector3(sx * (W * 0.5 + 0.04), 1.12, 0.2), 80, Color(0.05, 0.2, 0.65), Vector3(0, PI / 2 * sx, 0), 0.01)
+			box(root, Vector3(1.2, 0.14, 0.3), Vector3(0, H + 0.05, 0.0), dark)
+			var rl2 := box(root, Vector3(0.55, 0.13, 0.28), Vector3(-0.3, H + 0.12, 0.0), mat(Color(1, 0.1, 0.1), 0, 0.3, 0.0))
+			var bl2 := box(root, Vector3(0.55, 0.13, 0.28), Vector3(0.3, H + 0.12, 0.0), mat(Color(0.1, 0.3, 1), 0, 0.3, 0.0))
+			res.siren = [rl2, bl2]
+		for sx in [-1.0, 1.0]:
+			res.brake.append(box(root, Vector3(0.26, 0.1, 0.03), Vector3(sx * (W * 0.5 - 0.25), 0.85, L * 0.5 + 0.02), mat(Color(0.6, 0.04, 0.03), 0, 0.3, 0.3)))
+		return res
 	match kind:
 		"sedan", "taxi", "police_car":
 			box(root, Vector3(W, 0.62, L), Vector3(0, 0.62, 0), paint)

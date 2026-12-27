@@ -3,7 +3,7 @@ extends RefCounted
 ## حركة المرور: سيارات تمشي بالمسارات، تتبع اللي قدامها (IDM)، تغيّر مسار وتتجاوز،
 ## تشغّل الإشارة، تتفاعل ويه البوري، والاتجاه المعاكس على الجهة الثانية من الجزرة
 
-const KINDS := ["sedan", "sedan", "taxi", "taxi", "suv", "pickup", "pickup", "kia_bus", "coaster", "kia_cargo", "oil_tanker"]
+const KINDS := ["sedan", "sedan", "sedan", "taxi", "taxi", "suv", "suv", "pickup", "pickup", "kia_bus", "coaster", "kia_cargo", "oil_tanker", "lorry", "stuta"]
 const COLORS := [Color(0.92, 0.92, 0.92), Color(0.12, 0.12, 0.13), Color(0.7, 0.7, 0.72), Color(0.55, 0.08, 0.06), Color(0.15, 0.25, 0.45), Color(0.85, 0.83, 0.78)]
 
 var road: Road
