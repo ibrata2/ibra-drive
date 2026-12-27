@@ -1,0 +1,687 @@
+class_name Models
+extends RefCounted
+## مجسمات إجرائية مؤقتة (لحد ما توصل تصاميم GLB من المطور):
+## رأس تريلة مزيّن، مقطورات حسب الحمولة، سيارات الشارع العراقي، شخصيات، أغراض الطريق
+## إذا موجود ملف بنفس الاسم بمجلد models/ (مثل head_03_old.glb) ينستخدم بداله تلقائياً
+
+static var _mats := {}
+
+
+static func mat(c: Color, metal := 0.0, rough := 0.7, emis := 0.0) -> StandardMaterial3D:
+	var key := "%s|%.2f|%.2f|%.2f" % [c.to_html(), metal, rough, emis]
+	if _mats.has(key):
+		return _mats[key]
+	var m := StandardMaterial3D.new()
+	m.albedo_color = c
+	m.metallic = metal
+	m.roughness = rough
+	if emis > 0.0:
+		m.emission_enabled = true
+		m.emission = c
+		m.emission_energy_multiplier = emis
+	if c.a < 1.0:
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_mats[key] = m
+	return m
+
+
+static func chrome() -> StandardMaterial3D:
+	return mat(Color(0.86, 0.87, 0.9), 1.0, 0.12)
+
+
+static func glass() -> StandardMaterial3D:
+	var k := "glass"
+	if _mats.has(k):
+		return _mats[k]
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(0.08, 0.11, 0.14, 0.82)
+	m.metallic = 0.6
+	m.roughness = 0.05
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_mats[k] = m
+	return m
+
+
+static func box(parent: Node3D, size: Vector3, pos: Vector3, m: Material, rot := Vector3.ZERO) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var b := BoxMesh.new()
+	b.size = size
+	mi.mesh = b
+	mi.material_override = m
+	mi.position = pos
+	mi.rotation = rot
+	parent.add_child(mi)
+	return mi
+
+
+static func cyl(parent: Node3D, r: float, h: float, pos: Vector3, m: Material, rot := Vector3.ZERO, seg := 16, r2 := -1.0) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var c := CylinderMesh.new()
+	c.top_radius = r if r2 < 0.0 else r2
+	c.bottom_radius = r
+	c.height = h
+	c.radial_segments = seg
+	c.rings = 1
+	mi.mesh = c
+	mi.material_override = m
+	mi.position = pos
+	mi.rotation = rot
+	parent.add_child(mi)
+	return mi
+
+
+static func sphere(parent: Node3D, r: float, pos: Vector3, m: Material, seg := 10) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = r
+	sm.height = r * 2.0
+	sm.radial_segments = seg
+	sm.rings = seg / 2
+	mi.mesh = sm
+	mi.material_override = m
+	mi.position = pos
+	parent.add_child(mi)
+	return mi
+
+
+static func label(parent: Node3D, text: String, pos: Vector3, size := 64, col := Color.WHITE, rot := Vector3.ZERO, px := 0.01) -> Label3D:
+	var l := Label3D.new()
+	l.text = text
+	l.font = TGame.font_black
+	l.font_size = size
+	l.pixel_size = px
+	l.modulate = col
+	l.outline_size = 0
+	l.position = pos
+	l.rotation = rot
+	l.shaded = true
+	l.double_sided = false
+	parent.add_child(l)
+	return l
+
+
+## أغراض جاهزة (Poly Haven, CC0) من مجلد models/props
+static var _props := {}
+
+
+static func prop(name: String) -> Node3D:
+	var p := "res://truck/models/props/" + name + ".glb"
+	if not _props.has(name):
+		_props[name] = load(p) if ResourceLoader.exists(p) else null
+	var ps: PackedScene = _props[name]
+	return ps.instantiate() if ps else null
+
+
+static func prop_mesh(name: String) -> Mesh:
+	var n := prop(name)
+	if n == null:
+		return null
+	var stack: Array = [n]
+	while not stack.is_empty():
+		var c: Node = stack.pop_back()
+		if c is MeshInstance3D and (c as MeshInstance3D).mesh:
+			var m: Mesh = (c as MeshInstance3D).mesh
+			n.free()
+			return m
+		stack.append_array(c.get_children())
+	n.free()
+	return null
+
+
+static func try_glb(file: String) -> Node3D:
+	var p := "res://truck/models/" + file
+	if ResourceLoader.exists(p):
+		var ps: PackedScene = load(p)
+		if ps:
+			return ps.instantiate()
+	return null
+
+
+## إعدادات تركيب تصاميم GLB (الاتجاه والطول الحقيقي ومكان الواجهة)
+const GLB_FIT := {
+	"T01.glb": {"flip": true, "len": 6.9, "front": -5.75},
+}
+
+
+## يحجّم مجسم GLB على طول محدد ويقعده على الأرض والواجهة باتجاه -Z
+static func fit_glb(n: Node3D, length: float, front_z: float, flip := false) -> Node3D:
+	var root := Node3D.new()
+	root.add_child(n)
+	if flip:
+		n.rotation.y = PI
+	var ab := _aabb(n, n.transform)
+	if ab.size.length() < 0.001:
+		return root
+	var sc := length / maxf(ab.size.z, ab.size.x)
+	n.scale = Vector3.ONE * sc
+	ab = _aabb(n, n.transform)
+	n.position += Vector3(-(ab.position.x + ab.size.x * 0.5), -ab.position.y, front_z - ab.position.z)
+	return root
+
+
+static func _aabb(n: Node, xf: Transform3D) -> AABB:
+	var out := AABB()
+	var first := true
+	if n is MeshInstance3D and n.mesh:
+		out = xf * n.mesh.get_aabb()
+		first = false
+	for c in n.get_children():
+		if c is Node3D:
+			var a := _aabb(c, xf * c.transform)
+			if a.size != Vector3.ZERO:
+				out = a if first else out.merge(a)
+				first = false
+	return out
+
+
+# ================================================================== العجلات
+static func wheel(r: float, w: float, dual := false) -> Node3D:
+	var root := Node3D.new()
+	var spin := Node3D.new()
+	spin.name = "spin"
+	root.add_child(spin)
+	var g := try_glb("wheel_01.glb")
+	if g:
+		var f := fit_glb(g, r * 2.0, -r)
+		f.position.y = -r
+		spin.add_child(f)
+		return root
+	var tire := mat(Color(0.07, 0.07, 0.075), 0.0, 0.92)
+	var rim := chrome()
+	var hub := mat(Color(0.25, 0.25, 0.27), 0.7, 0.4)
+	var off := [0.0] if not dual else [-w * 0.55, w * 0.55]
+	for o in off:
+		cyl(spin, r, w, Vector3(o, 0, 0), tire, Vector3(0, 0, PI / 2), 20)
+		cyl(spin, r * 0.62, w + 0.02, Vector3(o, 0, 0), rim, Vector3(0, 0, PI / 2), 16)
+		cyl(spin, r * 0.25, w + 0.06, Vector3(o, 0, 0), hub, Vector3(0, 0, PI / 2), 10)
+		# صواميل حتى يبين الدوران
+		for i in 8:
+			var a := TAU * i / 8.0
+			box(spin, Vector3(w + 0.08, 0.035, 0.035), Vector3(o, sin(a) * r * 0.4, cos(a) * r * 0.4), hub)
+	merge(spin)
+	return root
+
+
+# ================================================================== رأس التريلة
+## الأصل = نص المحور الخلفي على الأرض، الواجهة باتجاه -Z
+static func tractor(paint: Color, style := 0) -> Dictionary:
+	var root := Node3D.new()
+	var body := Node3D.new()
+	body.name = "body"
+	root.add_child(body)
+	var res := {"root": root, "body": body, "wheels": [], "front_wheels": [], "lights": [], "deco": [], "brake": [], "blink_l": [], "blink_r": [], "exhaust": Vector3(1.05, 3.7, -2.9)}
+	# تصاميم المطور (GLB): T01 قاطرة الرافدين للاعب، والباقي لما توصل
+	var files: Array = [["T01.glb", "head_03_old.glb"], ["head_01_legend.glb", "T02.glb"], ["head_05_king.glb", "T03.glb"]][clampi(style, 0, 2)]
+	var g: Node3D = null
+	var gfile := ""
+	for f in files:
+		g = try_glb(f)
+		if g:
+			gfile = f
+			break
+	var paint_m := mat(paint, 0.55, 0.32)
+	var dark := mat(Color(0.08, 0.08, 0.09), 0.3, 0.6)
+	var frame_m := mat(Color(0.12, 0.12, 0.13), 0.5, 0.5)
+	if g:
+		var cfg: Dictionary = GLB_FIT.get(gfile, {})
+		var fitted := fit_glb(g, cfg.get("len", 6.4), cfg.get("front", -5.4), cfg.get("flip", false))
+		body.add_child(fitted)
+		res.glb = true
+		res.glb_node = fitted
+	else:
+		# الشاصي
+		box(body, Vector3(0.9, 0.3, 6.6), Vector3(0, 0.95, -1.9), frame_m)
+		# الكابينة (كاب أوفر)
+		box(body, Vector3(2.48, 2.05, 2.25), Vector3(0, 2.2, -4.2), paint_m)
+		box(body, Vector3(2.4, 0.5, 2.1), Vector3(0, 3.45, -4.15), paint_m)
+		# سقف عالي (سليبر)
+		box(body, Vector3(2.3, 0.35, 1.6), Vector3(0, 3.85, -3.9), paint_m)
+		# الزجاج الأمامي والجانبي
+		box(body, Vector3(2.2, 0.95, 0.06), Vector3(0, 2.75, -5.33), glass(), Vector3(-0.08, 0, 0))
+		for sx in [-1.0, 1.0]:
+			box(body, Vector3(0.05, 0.75, 0.95), Vector3(sx * 1.245, 2.75, -4.7), glass())
+			# المرايا
+			box(body, Vector3(0.06, 0.06, 0.55), Vector3(sx * 1.32, 2.9, -5.05), dark, Vector3(0, 0, 0))
+			box(body, Vector3(0.05, 0.62, 0.24), Vector3(sx * 1.58, 2.75, -5.2), chrome())
+			# درجات الصعود
+			box(body, Vector3(0.12, 0.06, 0.5), Vector3(sx * 1.2, 1.0, -4.5), chrome())
+			box(body, Vector3(0.12, 0.06, 0.5), Vector3(sx * 1.2, 0.65, -4.5), chrome())
+			# خزانات الوقود
+			cyl(body, 0.33, 1.5, Vector3(sx * 0.95, 0.85, -2.5), chrome(), Vector3(PI / 2, 0, 0), 18)
+			# واقيات الطين
+			box(body, Vector3(0.62, 0.55, 0.04), Vector3(sx * 0.95, 0.5, 1.35), dark)
+		# الواجهة: شبك كروم بخطوط
+		box(body, Vector3(2.1, 0.75, 0.05), Vector3(0, 1.75, -5.34), dark)
+		for i in 5:
+			box(body, Vector3(2.0, 0.05, 0.04), Vector3(0, 1.48 + i * 0.13, -5.37), chrome())
+		# الصدام الأمامي كروم
+		box(body, Vector3(2.5, 0.42, 0.25), Vector3(0, 1.0, -5.42), chrome())
+		box(body, Vector3(2.45, 0.12, 0.28), Vector3(0, 0.72, -5.4), dark)
+		# مظلة السقف بأضواء كهرمانية
+		box(body, Vector3(2.5, 0.08, 0.45), Vector3(0, 3.66, -5.45), chrome(), Vector3(0.25, 0, 0))
+		var amber := mat(Color(1.0, 0.55, 0.1), 0.2, 0.3, 1.6)
+		for i in 5:
+			sphere(body, 0.07, Vector3(-0.9 + i * 0.45, 3.58, -5.62), amber, 8)
+		# العادم (مدخنة كروم)
+		cyl(body, 0.09, 1.6, Vector3(1.05, 2.9, -2.9), chrome(), Vector3.ZERO, 12)
+		# الكلّاب (فيفث ويل)
+		cyl(body, 0.6, 0.12, Vector3(0, 1.18, -0.3), frame_m, Vector3.ZERO, 16)
+		# خطوط زينة على الكابينة (ذهبية)
+		var gold := mat(Color(1.0, 0.76, 0.25), 1.0, 0.2)
+		for sx in [-1.0, 1.0]:
+			box(body, Vector3(0.02, 0.07, 2.2), Vector3(sx * 1.25, 1.62, -4.2), gold)
+			box(body, Vector3(0.02, 0.04, 2.2), Vector3(sx * 1.25, 1.75, -4.2), gold)
+		# اسم على الواجهة
+		label(body, "أساطير الطرق", Vector3(0, 3.42, -5.32), 44, Color(1, 0.85, 0.4), Vector3(0, PI, 0), 0.008)
+	# الأضواء الأمامية
+	var hl := mat(Color(1, 0.97, 0.85), 0.0, 0.2, 3.0)
+	for sx in [-1.0, 1.0]:
+		var l := cyl(body, 0.13, 0.06, Vector3(sx * 0.95, 1.05, -5.56), hl, Vector3(PI / 2, 0, 0), 12)
+		res.lights.append(l)
+		var bl := sphere(body, 0.06, Vector3(sx * 1.2, 1.05, -5.55), mat(Color(1, 0.5, 0.05), 0, 0.3, 0.0), 8)
+		(res.blink_l if sx < 0 else res.blink_r).append(bl)
+		var tl := box(body, Vector3(0.25, 0.12, 0.05), Vector3(sx * 0.9, 0.85, 1.42), mat(Color(0.6, 0.04, 0.03), 0, 0.3, 0.0))
+		res.brake.append(tl)
+	# إضاءة استعراضية (LED): صف أضواء صغيرة على الصدام وجوانب الكابينة
+	for i in 11:
+		var x := -1.15 + i * 0.23
+		res.deco.append(sphere(body, 0.035, Vector3(x, 1.24, -5.56), mat(Color.WHITE, 0, 0.3, 0.0), 6))
+	for sx in [-1.0, 1.0]:
+		for i in 6:
+			res.deco.append(sphere(body, 0.035, Vector3(sx * 1.27, 1.25, -5.2 + i * 0.4), mat(Color.WHITE, 0, 0.3, 0.0), 6))
+	# العجلات
+	var fw_r := 0.52
+	for sx in [-1.0, 1.0]:
+		var w := wheel(fw_r, 0.32)
+		w.position = Vector3(sx * 1.05, fw_r, -TruckSim.WHEELBASE)
+		root.add_child(w)
+		res.wheels.append(w)
+		res.front_wheels.append(w)
+		for z in [-0.68, 0.68]:
+			var rw := wheel(fw_r, 0.26, true)
+			rw.position = Vector3(sx * 0.92, fw_r, z)
+			root.add_child(rw)
+			res.wheels.append(rw)
+	var keep: Array = res.lights + res.brake + res.blink_l + res.blink_r + res.deco
+	if res.has("glb_node"):
+		keep.append(res.glb_node)
+	merge(body, keep)
+	return res
+
+
+# ================================================================== المقطورات
+const TRAILER_LEN := 13.2
+const TRAILER_AXLE := 9.6
+
+
+## الأصل = نقطة الربط (Kingpin)، المقطورة ممتدة باتجاه +Z
+static func trailer(kind: String, cargo: String = "") -> Dictionary:
+	var root := Node3D.new()
+	var body := Node3D.new()
+	body.name = "body"
+	root.add_child(body)
+	var res := {"root": root, "body": body, "wheels": [], "deco": [], "brake": [], "legs": null, "cargo": null}
+	var frame_m := mat(Color(0.1, 0.1, 0.11), 0.5, 0.5)
+	var white := mat(Color(0.92, 0.92, 0.9), 0.2, 0.45)
+	var L := TRAILER_LEN
+	var file := {"box": "trailer_01_box.glb", "tanker": "trailer_02_tanker.glb", "container": "trailer_03_container.glb",
+		"flatbed": "trailer_05_flatbed.glb", "reefer": "trailer_06_reefer.glb"}.get(kind, "")
+	var g := try_glb(file) if file != "" else null
+	# الشاصي والأرجل
+	box(body, Vector3(1.0, 0.28, L - 0.6), Vector3(0, 1.08, L * 0.5 - 0.3), frame_m)
+	var legs := Node3D.new()
+	legs.position = Vector3(0, 1.0, 1.9)
+	body.add_child(legs)
+	for sx in [-0.85, 0.85]:
+		box(legs, Vector3(0.14, 0.95, 0.14), Vector3(sx, -0.47, 0), frame_m)
+		box(legs, Vector3(0.3, 0.05, 0.3), Vector3(sx, -0.95, 0), frame_m)
+	res.legs = legs
+	if g:
+		body.add_child(fit_glb(g, L, 0.0))
+	elif kind == "tanker":
+		var steel := mat(Color(0.8, 0.82, 0.85), 1.0, 0.22)
+		var t := cyl(body, 1.2, L - 1.2, Vector3(0, 2.45, L * 0.5), steel, Vector3(PI / 2, 0, 0), 28)
+		t.scale = Vector3(1.0, 1.0, 0.85)
+		for zz in [0.6, L - 0.6]:
+			sphere(body, 1.0, Vector3(0, 2.45, zz), steel, 18).scale = Vector3(1.2, 1.02, 0.35)
+		box(body, Vector3(0.6, 0.06, L - 3.0), Vector3(0, 3.5, L * 0.5), frame_m)
+		for i in 4:
+			cyl(body, 0.28, 0.12, Vector3(0, 3.55, 2.5 + i * 2.8), frame_m, Vector3.ZERO, 12)
+		var red := mat(Color(0.75, 0.08, 0.05), 0.2, 0.5)
+		for sx in [-1.0, 1.0]:
+			box(body, Vector3(0.02, 0.12, L - 2.0), Vector3(sx * 1.02, 2.3, L * 0.5), red)
+		label(body, "وقود – قابل للاشتعال", Vector3(1.03, 2.0, L * 0.5), 64, Color(0.75, 0.08, 0.05), Vector3(0, PI / 2, 0), 0.012)
+	elif kind == "flatbed" or kind == "container":
+		box(body, Vector3(2.5, 0.18, L), Vector3(0, 1.32, L * 0.5), mat(Color(0.32, 0.3, 0.28), 0.4, 0.6))
+		for i in 12:
+			for sx in [-1.0, 1.0]:
+				box(body, Vector3(0.06, 0.25, 0.06), Vector3(sx * 1.22, 1.5, 0.6 + i * 1.1), frame_m)
+		var cg := Node3D.new()
+		cg.position = Vector3(0, 1.41, 0)
+		body.add_child(cg)
+		res.cargo = cg
+		_flat_cargo(cg, cargo if kind == "flatbed" else "container")
+	else:
+		var side := white if kind != "reefer" else mat(Color(0.96, 0.97, 0.98), 0.1, 0.35)
+		box(body, Vector3(2.55, 2.75, L), Vector3(0, 2.75, L * 0.5), side)
+		# أضلاع جانبية
+		for i in 14:
+			for sx in [-1.0, 1.0]:
+				box(body, Vector3(0.03, 2.7, 0.05), Vector3(sx * 1.285, 2.75, 0.4 + i * 0.95), mat(Color(0.8, 0.8, 0.8), 0.6, 0.3))
+		var stripe := mat(Color(0.7, 0.06, 0.05), 0.3, 0.4) if kind == "box" else mat(Color(0.1, 0.45, 0.8), 0.3, 0.4)
+		for sx in [-1.0, 1.0]:
+			box(body, Vector3(0.03, 0.22, L - 0.4), Vector3(sx * 1.29, 1.7, L * 0.5), stripe)
+			var rot := Vector3(0, PI / 2 * sx, 0)
+			label(body, "أساطير الطرق للنقل", Vector3(sx * 1.31, 3.35, L * 0.5), 56, Color(0.12, 0.14, 0.2), rot, 0.012)
+			label(body, "بغداد • الحلة • البصرة", Vector3(sx * 1.31, 2.6, L * 0.5), 32, stripe.albedo_color, rot, 0.012)
+		# الأبواب الخلفية
+		box(body, Vector3(2.4, 2.6, 0.06), Vector3(0, 2.75, L + 0.02), mat(Color(0.85, 0.85, 0.83), 0.3, 0.4))
+		box(body, Vector3(0.04, 2.6, 0.08), Vector3(0, 2.75, L + 0.05), chrome())
+		if kind == "reefer":
+			box(body, Vector3(1.9, 1.3, 0.6), Vector3(0, 3.1, -0.25), mat(Color(0.85, 0.86, 0.88), 0.3, 0.4))
+			box(body, Vector3(1.6, 1.0, 0.04), Vector3(0, 3.1, -0.56), mat(Color(0.2, 0.2, 0.22), 0.3, 0.6))
+	# أضواء خلفية وزينة على الحواف
+	for sx in [-1.0, 1.0]:
+		res.brake.append(box(body, Vector3(0.3, 0.14, 0.05), Vector3(sx * 0.95, 1.05, L + 0.05), mat(Color(0.6, 0.04, 0.03), 0, 0.3, 0.0)))
+		for i in 12:
+			res.deco.append(sphere(body, 0.04, Vector3(sx * 1.3, 1.25, 0.6 + i * 1.08), mat(Color.WHITE, 0, 0.3, 0.0), 6))
+	# حماية جانبية
+	for sx in [-1.0, 1.0]:
+		box(body, Vector3(0.04, 0.12, 5.0), Vector3(sx * 1.2, 0.75, 4.6), mat(Color(0.75, 0.75, 0.75), 0.7, 0.3))
+	# ثلاث محاور
+	var r := 0.5
+	for z in [TRAILER_AXLE - 1.3, TRAILER_AXLE, TRAILER_AXLE + 1.3]:
+		for sx in [-1.0, 1.0]:
+			var w := wheel(r, 0.25, true)
+			w.position = Vector3(sx * 0.95, r, z)
+			root.add_child(w)
+			res.wheels.append(w)
+	merge(body, res.brake + res.deco + [legs])
+	return res
+
+
+static func _flat_cargo(cg: Node3D, cargo: String) -> void:
+	match cargo:
+		"cement":
+			var bag := mat(Color(0.72, 0.7, 0.66), 0.0, 0.95)
+			var pal := mat(Color(0.45, 0.32, 0.2), 0.0, 0.9)
+			for i in 5:
+				box(cg, Vector3(2.2, 0.12, 2.0), Vector3(0, 0.06, 1.4 + i * 2.3), pal)
+				box(cg, Vector3(2.1, 1.1, 1.9), Vector3(0, 0.7, 1.4 + i * 2.3), bag)
+		"steel":
+			var st := mat(Color(0.42, 0.28, 0.2), 0.8, 0.55)
+			for row in 3:
+				for i in 6:
+					cyl(cg, 0.09, 12.0, Vector3(-0.75 + i * 0.3, 0.12 + row * 0.18, 6.6), st, Vector3(PI / 2, 0, 0), 8)
+			var strap := mat(Color(1, 0.8, 0.1), 0, 0.6)
+			for z in [2.0, 6.6, 11.0]:
+				box(cg, Vector3(2.3, 0.05, 0.08), Vector3(0, 0.62, z), strap)
+		"container":
+			var cols := [Color(0.1, 0.35, 0.6), Color(0.65, 0.12, 0.08), Color(0.12, 0.45, 0.25), Color(0.85, 0.5, 0.1)]
+			var c := mat(cols[randi() % cols.size()], 0.4, 0.55)
+			box(cg, Vector3(2.44, 2.59, 12.19), Vector3(0, 1.3, 6.5), c)
+			var rib := mat(c.albedo_color.darkened(0.2), 0.4, 0.55)
+			for i in 30:
+				for sx in [-1.0, 1.0]:
+					box(cg, Vector3(0.04, 2.5, 0.12), Vector3(sx * 1.23, 1.3, 0.6 + i * 0.4), rib)
+			label(cg, "IBRA LINE", Vector3(1.25, 1.9, 6.5), 110, Color(1, 1, 1, 0.9), Vector3(0, PI / 2, 0), 0.012)
+
+
+# ================================================================== سيارات الشارع
+const CAR_TYPES := {
+	"sedan": {"len": 4.6, "w": 1.8, "h": 1.45, "v": 1.0},
+	"taxi": {"len": 4.4, "w": 1.75, "h": 1.45, "v": 0.95},
+	"suv": {"len": 4.9, "w": 1.95, "h": 1.8, "v": 1.05},
+	"pickup": {"len": 5.2, "w": 1.85, "h": 1.75, "v": 0.95},
+	"kia_bus": {"len": 5.3, "w": 1.9, "h": 2.2, "v": 0.85},
+	"coaster": {"len": 7.0, "w": 2.1, "h": 2.7, "v": 0.8},
+	"kia_cargo": {"len": 5.2, "w": 1.9, "h": 2.3, "v": 0.75},
+	"oil_tanker": {"len": 9.5, "w": 2.4, "h": 3.2, "v": 0.7},
+	"police": {"len": 5.2, "w": 1.9, "h": 1.85, "v": 1.1},
+}
+
+
+static func car(kind: String, col := Color.WHITE) -> Dictionary:
+	var t: Dictionary = CAR_TYPES[kind]
+	var root := Node3D.new()
+	var L: float = t.len
+	var W: float = t.w
+	var H: float = t.h
+	var paint := mat(col, 0.5, 0.35)
+	var res := {"root": root, "wheels": [], "brake": [], "siren": [], "len": L, "w": W}
+	var dark := mat(Color(0.06, 0.06, 0.07), 0.2, 0.6)
+	var r := 0.34 if L < 6.0 else 0.48
+	match kind:
+		"sedan", "taxi", "police_car":
+			box(root, Vector3(W, 0.62, L), Vector3(0, 0.62, 0), paint)
+			box(root, Vector3(W * 0.88, 0.5, L * 0.48), Vector3(0, 1.17, 0.1), paint)
+			box(root, Vector3(W * 0.84, 0.44, L * 0.46), Vector3(0, 1.17, 0.1), glass())
+			if kind == "taxi":
+				box(root, Vector3(W + 0.01, 0.16, L * 0.9), Vector3(0, 0.74, 0), mat(Color(1, 0.78, 0.05), 0.3, 0.4))
+				box(root, Vector3(0.55, 0.16, 0.25), Vector3(0, 1.5, 0.1), mat(Color(1, 0.85, 0.2), 0, 0.4, 0.6))
+		"suv", "police":
+			box(root, Vector3(W, 0.85, L), Vector3(0, 0.78, 0), paint)
+			box(root, Vector3(W * 0.92, 0.65, L * 0.62), Vector3(0, 1.5, 0.25), paint)
+			box(root, Vector3(W * 0.9, 0.55, L * 0.6), Vector3(0, 1.5, 0.25), glass())
+			if kind == "police":
+				var blue := mat(Color(0.05, 0.2, 0.65), 0.3, 0.4)
+				for sx in [-1.0, 1.0]:
+					box(root, Vector3(0.02, 0.18, L * 0.95), Vector3(sx * (W * 0.5 + 0.005), 0.85, 0), blue)
+					label(root, "شرطة", Vector3(sx * (W * 0.5 + 0.02), 1.05, 0.2), 80, Color(0.05, 0.2, 0.65), Vector3(0, PI / 2 * sx, 0), 0.01)
+				box(root, Vector3(1.2, 0.14, 0.3), Vector3(0, 1.9, 0.0), dark)
+				var rl := box(root, Vector3(0.55, 0.13, 0.28), Vector3(-0.3, 1.97, 0.0), mat(Color(1, 0.1, 0.1), 0, 0.3, 0.0))
+				var bl := box(root, Vector3(0.55, 0.13, 0.28), Vector3(0.3, 1.97, 0.0), mat(Color(0.1, 0.3, 1), 0, 0.3, 0.0))
+				res.siren = [rl, bl]
+		"pickup":
+			box(root, Vector3(W, 0.7, L), Vector3(0, 0.72, 0), paint)
+			box(root, Vector3(W * 0.95, 0.75, 1.9), Vector3(0, 1.42, -0.9), paint)
+			box(root, Vector3(W * 0.92, 0.6, 1.85), Vector3(0, 1.45, -0.9), glass())
+			box(root, Vector3(W * 0.92, 0.3, 2.3), Vector3(0, 1.15, 1.25), dark)
+		"kia_bus", "coaster":
+			box(root, Vector3(W, H - 0.4, L), Vector3(0, H * 0.5 + 0.2, 0), paint)
+			box(root, Vector3(W + 0.01, 0.6, L * 0.8), Vector3(0, H * 0.68, 0.2), glass())
+			box(root, Vector3(W + 0.01, 0.18, L), Vector3(0, H * 0.4, 0), mat(Color(0.1, 0.35, 0.75), 0.3, 0.4))
+		"kia_cargo":
+			box(root, Vector3(W, 1.55, 1.6), Vector3(0, 1.25, -L * 0.5 + 0.8), paint)
+			box(root, Vector3(W * 0.95, 0.6, 0.04), Vector3(0, 1.55, -L * 0.5 - 0.02), glass())
+			box(root, Vector3(W, 0.25, L - 1.6), Vector3(0, 0.85, 0.8), mat(Color(0.3, 0.3, 0.32), 0.4, 0.6))
+			box(root, Vector3(W, 0.4, L - 1.6), Vector3(0, 1.15, 0.8), mat(Color(0.75, 0.75, 0.75), 0.3, 0.5))
+			box(root, Vector3(1.6, 0.8, 2.6), Vector3(0, 1.7, 1.2), mat(Color(0.25, 0.55, 0.3), 0.0, 0.9))
+		"oil_tanker":
+			box(root, Vector3(W, 1.7, 2.0), Vector3(0, 1.85, -L * 0.5 + 1.0), paint)
+			box(root, Vector3(W * 0.95, 0.7, 0.04), Vector3(0, 2.2, -L * 0.5 - 0.02), glass())
+			box(root, Vector3(1.0, 0.3, L - 2.0), Vector3(0, 1.0, 1.0), dark)
+			var tk := cyl(root, 1.05, L - 2.4, Vector3(0, 2.15, 1.1), mat(Color(0.88, 0.88, 0.85), 0.6, 0.35), Vector3(PI / 2, 0, 0), 18)
+			tk.scale = Vector3(1.05, 1, 0.9)
+			box(root, Vector3(0.02, 0.25, L - 2.6), Vector3(W * 0.52, 2.15, 1.1), mat(Color(0.1, 0.5, 0.2), 0.2, 0.5))
+	# أضواء
+	for sx in [-1.0, 1.0]:
+		box(root, Vector3(0.3, 0.12, 0.04), Vector3(sx * (W * 0.5 - 0.25), 0.75, -L * 0.5 - 0.01), mat(Color(1, 0.97, 0.85), 0, 0.2, 1.5))
+		res.brake.append(box(root, Vector3(0.28, 0.12, 0.04), Vector3(sx * (W * 0.5 - 0.22), 0.8, L * 0.5 + 0.01), mat(Color(0.6, 0.04, 0.03), 0, 0.3, 0.3)))
+	var axles := [-L * 0.32, L * 0.32]
+	if L > 6.5:
+		axles = [-L * 0.36, L * 0.25, L * 0.38]
+	for z in axles:
+		for sx in [-1.0, 1.0]:
+			var w := wheel(r, 0.22, L > 8.0 and z > 0)
+			w.position = Vector3(sx * (W * 0.5 - 0.12), r, z)
+			root.add_child(w)
+			res.wheels.append(w)
+	# عجلات سيارات الشارع تندمج ويه الجسم (أداء)، الدوران يبين بس بالتريلات
+	merge(root, res.brake + res.siren)
+	res.wheels = []
+	return res
+
+
+# ================================================================== الشخصيات
+## شخصية بسيطة بمفاصل (ورك، كتف، ركبة) حتى تتحرك: وقوف، مشي، تأشير، قعدة
+static func person(kind: String) -> Dictionary:
+	var root := Node3D.new()
+	var skin := mat(Color(0.72, 0.52, 0.38), 0.0, 0.7)
+	var shirt := mat(Color(0.85, 0.85, 0.85))
+	var pants := mat(Color(0.2, 0.22, 0.28))
+	var hat: Material = null
+	var vest: Material = null
+	match kind:
+		"police":
+			shirt = mat(Color(0.2, 0.3, 0.55))
+			pants = mat(Color(0.1, 0.14, 0.25))
+			hat = mat(Color(0.08, 0.12, 0.25))
+			vest = mat(Color(0.85, 1.0, 0.1), 0, 0.5, 0.25)
+		"attendant":
+			shirt = mat(Color(0.12, 0.45, 0.22))
+			pants = shirt
+			hat = mat(Color(0.12, 0.45, 0.22))
+		"worker":
+			shirt = mat(Color(0.15, 0.25, 0.5))
+			pants = shirt
+			vest = mat(Color(1.0, 0.5, 0.05), 0, 0.5, 0.2)
+			hat = mat(Color(1, 0.8, 0.1))
+		"driver":
+			shirt = mat(Color(0.82, 0.8, 0.74))
+			pants = shirt
+		"guard":
+			shirt = mat(Color(0.35, 0.36, 0.3))
+			pants = shirt
+			hat = mat(Color(0.25, 0.26, 0.2))
+	var res := {"root": root, "kind": kind}
+	var hips := Node3D.new()
+	hips.position = Vector3(0, 0.95, 0)
+	root.add_child(hips)
+	res.hips = hips
+	if kind == "driver":
+		# دشداشة
+		cyl(hips, 0.24, 1.05, Vector3(0, -0.4, 0), shirt, Vector3.ZERO, 10, 0.2)
+	var torso := box(hips, Vector3(0.42, 0.6, 0.24), Vector3(0, 0.33, 0), shirt)
+	if vest:
+		box(hips, Vector3(0.44, 0.45, 0.26), Vector3(0, 0.33, 0), vest)
+	var head := sphere(hips, 0.12, Vector3(0, 0.78, 0), skin, 10)
+	if hat:
+		cyl(hips, 0.13, 0.08, Vector3(0, 0.88, 0), hat, Vector3.ZERO, 12)
+		if kind == "police":
+			box(hips, Vector3(0.2, 0.02, 0.12), Vector3(0, 0.84, -0.13), hat)
+	if kind == "driver":
+		# يشماغ
+		cyl(hips, 0.135, 0.1, Vector3(0, 0.87, 0), mat(Color(0.95, 0.95, 0.95)), Vector3.ZERO, 12)
+	res.head = head
+	res.torso = torso
+	for side in [-1, 1]:
+		var sh := Node3D.new()
+		sh.position = Vector3(side * 0.27, 0.58, 0)
+		hips.add_child(sh)
+		box(sh, Vector3(0.11, 0.6, 0.11), Vector3(0, -0.28, 0), shirt)
+		sphere(sh, 0.055, Vector3(0, -0.6, 0), skin, 6)
+		var hip := Node3D.new()
+		hip.position = Vector3(side * 0.11, 0, 0)
+		hips.add_child(hip)
+		if kind != "driver":
+			box(hip, Vector3(0.14, 0.9, 0.15), Vector3(0, -0.45, 0), pants)
+		box(hip, Vector3(0.13, 0.08, 0.26), Vector3(0, -0.92, -0.05), mat(Color(0.08, 0.07, 0.06)))
+		res["arm_l" if side < 0 else "arm_r"] = sh
+		res["leg_l" if side < 0 else "leg_r"] = hip
+	return res
+
+
+## تحريك الشخصية حسب الحالة
+static func animate_person(p: Dictionary, state: String, t: float) -> void:
+	var al: Node3D = p.arm_l
+	var ar: Node3D = p.arm_r
+	var ll: Node3D = p.leg_l
+	var lr: Node3D = p.leg_r
+	var hips: Node3D = p.hips
+	match state:
+		"walk":
+			var w := sin(t * 7.0)
+			ll.rotation.x = w * 0.55
+			lr.rotation.x = -w * 0.55
+			al.rotation.x = -w * 0.45
+			ar.rotation.x = w * 0.45
+			al.rotation.z = 0.0
+			ar.rotation.z = 0.0
+			hips.position.y = 0.95 + absf(cos(t * 7.0)) * 0.04
+		"stop_sign":
+			# الشرطي يرفع إيده: أوكف
+			ar.rotation = Vector3(-2.9, 0, 0.15)
+			al.rotation = Vector3(0, 0, 0.12)
+			ll.rotation.x = 0.0
+			lr.rotation.x = 0.0
+		"wave_go":
+			# يأشّر: اتفضل اعبر
+			ar.rotation = Vector3(-1.4 + sin(t * 5.0) * 0.6, 0, -0.5 + sin(t * 5.0) * 0.5)
+			al.rotation = Vector3(0, 0, 0.1)
+			ll.rotation.x = 0.0
+			lr.rotation.x = 0.0
+		"sit":
+			ll.rotation.x = -1.5
+			lr.rotation.x = -1.5
+			hips.position.y = 0.5
+			al.rotation.x = -0.6 + sin(t * 0.8) * 0.05
+			ar.rotation.x = -0.9 + maxf(sin(t * 0.6), 0.0) * 0.6
+		"work":
+			ar.rotation.x = -0.9 + sin(t * 3.0) * 0.4
+			al.rotation.x = -0.8 + cos(t * 3.0) * 0.4
+			ll.rotation.x = 0.0
+			lr.rotation.x = 0.0
+		_:
+			var b := sin(t * 1.3) * 0.03
+			ll.rotation.x = 0.0
+			lr.rotation.x = 0.0
+			al.rotation = Vector3(b, 0, 0.08)
+			ar.rotation = Vector3(-b, 0, -0.08)
+			hips.position.y = 0.95
+
+
+# ================================================================== دمج المجسمات (أداء: أقل عدد رسم)
+## يدمج كل المجسمات الثابتة تحت root بمجسم واحد لكل خامة. اللي بالقائمة keep (وأبناءها) يبقون منفصلين
+static func merge(root: Node3D, keep: Array = []) -> void:
+	var groups := {}
+	var victims: Array = []
+	var inv := root.global_transform.affine_inverse() if root.is_inside_tree() else Transform3D.IDENTITY
+	_collect(root, Transform3D.IDENTITY, keep, groups, victims, true)
+	for key in groups:
+		var g: Dictionary = groups[key]
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for it in g.items:
+			st.append_from(it[0], it[1], it[2])
+		var mi := MeshInstance3D.new()
+		mi.mesh = st.commit()
+		mi.material_override = g.mat
+		mi.cast_shadow = g.shadow
+		root.add_child(mi)
+	for v in victims:
+		v.get_parent().remove_child(v)
+		v.free()
+
+
+static func _collect(n: Node, xf: Transform3D, keep: Array, groups: Dictionary, victims: Array, is_root := false) -> void:
+	if not is_root and keep.has(n):
+		return
+	for c in n.get_children():
+		if keep.has(c) or c.has_meta("dyn"):
+			continue
+		if c is Node3D and not (c as Node3D).visible:
+			continue
+		var cx: Transform3D = xf * (c as Node3D).transform if c is Node3D else xf
+		if c is MeshInstance3D and (c as MeshInstance3D).mesh and c.get_child_count() == 0:
+			var mi := c as MeshInstance3D
+			var ok := true
+			var mats: Array = []
+			for si in mi.mesh.get_surface_count():
+				var m: Material = mi.material_override
+				if m == null:
+					m = mi.get_active_material(si)
+				if m == null or (m is BaseMaterial3D and (m as BaseMaterial3D).transparency != BaseMaterial3D.TRANSPARENCY_DISABLED and m != glass()) or m is ShaderMaterial:
+					ok = false
+				mats.append(m)
+			if not ok:
+				continue
+			for si in mi.mesh.get_surface_count():
+				var m2: Material = mats[si]
+				var key := str(m2.get_instance_id()) + "_" + str(mi.cast_shadow)
+				if not groups.has(key):
+					groups[key] = {"mat": m2, "items": [], "shadow": mi.cast_shadow}
+				groups[key].items.append([mi.mesh, si, cx])
+			victims.append(mi)
+		elif c is Node3D and not (c is Label3D) and not (c is Light3D) and not (c is GPUParticles3D) and not (c is Camera3D) and not (c is SubViewport):
+			_collect(c, cx, keep, groups, victims)

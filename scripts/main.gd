@@ -9,6 +9,7 @@ const MenuScene := preload("res://scripts/menu.gd")
 const StoryScene := preload("res://scripts/story_screen.gd")
 const TruckScene := preload("res://scripts/truck_hub.gd")
 const SchoolScene := preload("res://scripts/school_screen.gd")
+const LegendsScene := preload("res://truck/scripts/main.gd")
 
 var current: Node = null
 var loading: CanvasLayer
@@ -37,6 +38,9 @@ func _ready() -> void:
 			return
 		if a == "--map":
 			_on_scene_requested("map", null)
+			return
+		if a in ["--legends", "--legends-test"]:
+			_on_scene_requested("legends", null)
 			return
 		if a in ["--menu", "--story", "--truck", "--school", "--garage"]:
 			_on_scene_requested(a.substr(2), null)
@@ -147,6 +151,11 @@ func _on_scene_requested(scene_name: String, arg: Variant) -> void:
 			add_child(current)
 		"truck":
 			current = TruckScene.new()
+			add_child(current)
+		"legends":
+			# أساطير الطرق: لعبة التريلات (IBRA TRUCK) داخل IBRA DRIVE
+			current = Node.new()
+			current.set_script(LegendsScene)
 			add_child(current)
 		"school":
 			current = CanvasLayer.new()

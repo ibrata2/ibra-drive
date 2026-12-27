@@ -1,0 +1,190 @@
+class_name Traffic
+extends RefCounted
+## حركة المرور: سيارات تمشي بالمسارات، تتبع اللي قدامها (IDM)، تغيّر مسار وتتجاوز،
+## تشغّل الإشارة، تتفاعل ويه البوري، والاتجاه المعاكس على الجهة الثانية من الجزرة
+
+const KINDS := ["sedan", "sedan", "taxi", "taxi", "suv", "pickup", "pickup", "kia_bus", "coaster", "kia_cargo", "oil_tanker"]
+const COLORS := [Color(0.92, 0.92, 0.92), Color(0.12, 0.12, 0.13), Color(0.7, 0.7, 0.72), Color(0.55, 0.08, 0.06), Color(0.15, 0.25, 0.45), Color(0.85, 0.83, 0.78)]
+
+var road: Road
+var parent: Node3D
+var cars: Array = []          # كل سيارة dict
+var rng := RandomNumberGenerator.new()
+var count_fwd := 26
+var count_back := 18
+var checkpoint_s := -1.0
+var island: Array = []
+
+
+func _init(r: Road, p: Node3D) -> void:
+	road = r
+	parent = p
+	rng.seed = 991
+	if TGame.is_mobile():
+		count_fwd = 16
+		count_back = 10
+
+
+func spawn_all(player_s: float) -> void:
+	for i in count_fwd:
+		_new_car(1, player_s + rng.randf_range(-250.0, 900.0))
+	for i in count_back:
+		_new_car(-1, player_s + rng.randf_range(-200.0, 1100.0))
+
+
+func _new_car(dir: int, s: float) -> Dictionary:
+	var kind: String = KINDS[rng.randi() % KINDS.size()]
+	var col: Color = COLORS[rng.randi() % COLORS.size()]
+	if kind == "taxi":
+		col = Color(0.95, 0.95, 0.95)
+	if kind == "oil_tanker":
+		col = Color(0.85, 0.85, 0.85)
+	var m := Models.car(kind, col)
+	parent.add_child(m.root)
+	var spec: Dictionary = Models.CAR_TYPES[kind]
+	var lane := rng.randi_range(0, Road.LANES - 1)
+	if spec.v < 0.85:
+		lane = rng.randi_range(1, Road.LANES - 1)
+	var vd: float = rng.randf_range(78.0, 112.0) / 3.6 * spec.v
+	var c := {"m": m, "kind": kind, "dir": dir, "s": s, "lane": lane, "d": Road.lane_center(lane), "v": vd * 0.9,
+		"v_des": vd, "len": spec.len, "w": spec.w, "lc_t": rng.randf_range(1.0, 4.0), "blink": 0, "blink_t": 0.0,
+		"brake": false, "spin": 0.0, "hold": 0.0}
+	_place(c)
+	cars.append(c)
+	return c
+
+
+func _place(c: Dictionary) -> void:
+	var dd: float = c.d * c.dir
+	var p := road.point(c.s, dd)
+	p.y = road.center(c.s).y + 0.03
+	var root: Node3D = c.m.root
+	root.position = p
+	var yaw := road.heading(c.s) + (PI if c.dir < 0 else 0.0)
+	root.rotation = Vector3(atan(road.slope(c.s)) * c.dir, yaw - c.get("dvis", 0.0) * c.dir, 0)
+
+
+## أقرب سيارة قدام بنفس المسار (يشمل التريلات)
+func _leader(c: Dictionary, lane: int, trucks: Array) -> Array:
+	var best_gap := 9999.0
+	var best_v := 0.0
+	var front: float = c.s + c.len * 0.5 * c.dir
+	for o in cars:
+		if o == c or o.dir != c.dir:
+			continue
+		if absf(o.d - Road.lane_center(lane)) > 2.4:
+			continue
+		var gap: float = (o.s - c.s) * c.dir - (o.len + c.len) * 0.5
+		if gap > -1.0 and gap < best_gap:
+			best_gap = gap
+			best_v = o.v
+	if c.dir > 0:
+		for t in trucks:
+			var ts: TruckSim = t
+			if absf(ts.d - Road.lane_center(lane)) > 2.6:
+				continue
+			var gap := ts.rect_s_min() - front
+			if gap > -1.0 and gap < best_gap:
+				best_gap = gap
+				best_v = ts.v
+	return [best_gap, best_v]
+
+
+func _lane_free(c: Dictionary, lane: int, trucks: Array) -> bool:
+	if lane < 0 or lane >= Road.LANES:
+		return false
+	var dl := Road.lane_center(lane)
+	for o in cars:
+		if o == c or o.dir != c.dir:
+			continue
+		if absf(o.d - dl) < 2.2 and absf(o.s - c.s) < (o.len + c.len) * 0.5 + 14.0:
+			return false
+	if c.dir > 0:
+		for t in trucks:
+			var ts: TruckSim = t
+			if absf(ts.d - dl) < 2.6 and c.s > ts.rect_s_min() - 18.0 and c.s < ts.rect_s_max() + 14.0:
+				return false
+	# الجزيرة والصبات قرب السيطرة
+	if checkpoint_s > 0.0 and c.dir > 0 and absf(c.s - checkpoint_s) < 200.0 and lane == 0:
+		return false
+	return true
+
+
+func honk_from(ts: TruckSim) -> void:
+	# البوري: السيارة اللي قدامك بنفس المسار تفسح إذا تكدر
+	for c in cars:
+		if c.dir < 0:
+			continue
+		var gap: float = c.s - ts.rect_s_max()
+		if gap > 0.0 and gap < 70.0 and absf(c.d - ts.d) < 2.4:
+			c.lc_t = 0.0
+			c.honked = true
+
+
+func update(dt: float, player: TruckSim, trucks: Array) -> void:
+	for c in cars:
+		# منطقة السيطرة: كل السيارات تخفف وتطلع من المسار الأيسر
+		var v_des: float = c.v_des
+		if checkpoint_s > 0.0 and c.dir > 0:
+			var k: float = c.s - checkpoint_s
+			if k > -260.0 and k < 30.0:
+				v_des = minf(v_des, lerpf(v_des, 4.0, smoothstep(-200.0, -20.0, k)))
+				if c.lane == 0 and k > -240.0:
+					c.lc_t = 0.0
+		var ld := _leader(c, c.lane, trucks)
+		var gap: float = ld[0]
+		var lv: float = ld[1]
+		# IDM: تسارع ناعم ومسافة أمان
+		var s_star: float = 4.0 + c.v * 1.4 + c.v * (c.v - lv) / (2.0 * sqrt(1.6 * 3.0))
+		var acc := 1.6 * (1.0 - pow(c.v / maxf(v_des, 1.0), 4.0) - pow(maxf(s_star, 0.0) / maxf(gap, 0.5), 2.0))
+		acc = clampf(acc, -8.0, 1.8)
+		c.brake = acc < -1.0
+		c.v = maxf(c.v + acc * dt, 0.0)
+		c.s += c.v * dt * c.dir
+		# تغيير المسار للتجاوز
+		c.lc_t -= dt
+		if c.lc_t <= 0.0:
+			c.lc_t = rng.randf_range(1.5, 4.0)
+			var want := 0
+			var slow: bool = gap < 60.0 and lv < c.v_des * 0.9
+			if c.get("honked", false):
+				slow = true
+				c.honked = false
+			if checkpoint_s > 0.0 and c.dir > 0 and c.lane == 0 and absf(c.s - checkpoint_s) < 260.0:
+				want = 1
+			elif slow:
+				want = -1 if _lane_free(c, c.lane - 1, trucks) else (1 if _lane_free(c, c.lane + 1, trucks) else 0)
+			elif c.lane < Road.LANES - 1 and rng.randf() < 0.3 and _lane_free(c, c.lane + 1, trucks):
+				want = 1
+			if want != 0 and _lane_free(c, c.lane + want, trucks):
+				c.lane += want
+				c.blink = want
+				c.blink_t = 2.5
+		var dt_d := Road.lane_center(c.lane)
+		var prev_d: float = c.d
+		c.d = move_toward(c.d, dt_d, dt * 1.6)
+		c.dvis = clampf((c.d - prev_d) / maxf(c.v * dt, 0.01), -0.25, 0.25)
+		c.blink_t = maxf(c.blink_t - dt, 0.0)
+		# إعادة تدوير السيارات البعيدة
+		var rel: float = (c.s - player.s)
+		if rel < -350.0 or rel > 1300.0:
+			_recycle(c, player)
+		c.spin += c.v * dt / 0.34
+		_place(c)
+		for w in c.m.wheels:
+			(w.get_node("spin") as Node3D).rotation.x = -c.spin
+		var t := Time.get_ticks_msec() / 1000.0
+		for i in c.m.brake.size():
+			(c.m.brake[i] as MeshInstance3D).material_override = Models.mat(Color(0.9, 0.06, 0.04), 0, 0.3, 3.0 if c.brake else 0.35)
+
+
+func _recycle(c: Dictionary, player: TruckSim) -> void:
+	var ahead := rng.randf() < 0.72
+	if c.dir > 0:
+		c.s = player.s + (rng.randf_range(650.0, 1200.0) if ahead else rng.randf_range(-320.0, -250.0))
+	else:
+		c.s = player.s + rng.randf_range(800.0, 1250.0)
+	c.s = clampf(c.s, road.s0 + 20.0, road.length + 250.0)
+	c.lane = rng.randi_range(0 if c.v_des > 22.0 else 1, Road.LANES - 1)
+	c.d = Road.lane_center(c.lane)
+	c.v = c.v_des * 0.9
