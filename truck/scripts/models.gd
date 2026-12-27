@@ -170,6 +170,8 @@ static func try_glb(file: String) -> Node3D:
 const GLB_FIT := {
 	"T01.glb": {"flip": true, "len": 6.9, "front": -5.75},
 	"T05.glb": {"flip": true, "len": 6.6, "front": -5.7, "zones": true},
+	"T06.glb": {"flip": true, "len": 6.5, "front": -5.75, "own_wheels": true},
+	"T07.glb": {"flip": true, "len": 8.2, "front": -5.75, "own_wheels": true},
 }
 
 
@@ -249,6 +251,10 @@ static func tractor(paint: Color, style := 0) -> Dictionary:
 	var files: Array = [["T01.glb", "head_03_old.glb"], ["head_01_legend.glb", "T02.glb"], ["head_05_king.glb", "T03.glb"]][clampi(style, 0, 2)]
 	if style == 5:
 		files = ["T05.glb"]
+	elif style == 6:
+		files = ["T06.glb"]
+	elif style == 7:
+		files = ["T07.glb"]
 	var g: Node3D = null
 	var gfile := ""
 	for f in files:
@@ -328,7 +334,11 @@ static func tractor(paint: Color, style := 0) -> Dictionary:
 	for sx in [-1.0, 1.0]:
 		for i in 6:
 			res.deco.append(sphere(body, 0.035, Vector3(sx * 1.27, 1.25, -5.2 + i * 0.4), mat(Color.WHITE, 0, 0.3, 0.0), 6))
-	# العجلات
+	# العجلات (بعض التصاميم عجلاتها منها وبيها)
+	if res.has("glb_node") and GLB_FIT.get(gfile, {}).get("own_wheels", false):
+		var keep0: Array = res.lights + res.brake + res.blink_l + res.blink_r + res.deco + [res.glb_node]
+		merge(body, keep0)
+		return res
 	var fw_r := 0.52
 	for sx in [-1.0, 1.0]:
 		var w := wheel(fw_r, 0.32)
@@ -501,22 +511,22 @@ const CAR_TYPES := {
 
 ## تصاميمك (مكتبة IBRA) لكل نوع سيارة بالشارع • nw = التصميم بدون عجلات فنضيفها
 const CAR_GLB := {
-	"sedan": ["A02", "A03", "A05", "A06", "A04", "classic_coupe", "bmw_e30", "bmw_e36", "bmw_g80", "pack_sedan", "pack_compact", "pack_hatchback", "pack_wagon", "pack_coupe"],
+	"sedan": ["A02", "A03", "A05", "A06", "A04", "classic_coupe", "bmw_e30", "bmw_e36", "bmw_g80", "pack_sedan", "pack_compact", "pack_hatchback", "pack_wagon", "pack_coupe", "bmw_e34", "oldsmobile"],
 	"taxi": ["V04", "car_taxi"],
-	"suv": ["A01", "car_suv", "D04", "pack_suv", "pack_offroad", "pack_minivan"],
+	"suv": ["A01", "car_suv", "D04", "pack_suv", "pack_offroad", "pack_minivan", "gclass"],
 	"pickup": ["D01", "V03", "pack_pickup"],
 	"kia_bus": ["car_minibus"],
 	"coaster": ["car_minibus"],
 	"kia_cargo": ["V03"],
 	"police": ["D01"],
 	"explorer": ["D06"], "monster": ["D07"], "buggy": ["D02"], "stuta": ["V02"], "lorry": ["car_truck"],
-	"ambulance": ["ambulance"], "classic": ["classic_coupe"], "muscle": ["muscle_car"],
+	"ambulance": ["ambulance"], "classic": ["oldsmobile", "classic_coupe"], "muscle": ["muscle_car"],
 }
 const CAR_NW := {"D01": [0.42, -1.45, 1.55, 0.86], "D02": [0.4, -1.2, 1.15, 0.8], "D04": [0.44, -1.4, 1.4, 0.86],
 	"D06": [0.55, -2.4, 2.1, 1.0], "D07": [0.85, -1.5, 1.5, 1.1]}
 static var _car_pick := 0
 ## التصاميم اللي طولها على العرض: 1 أو -1 حسب جهة الواجهة
-const CAR_SIDE := {"pack_wagon": -PI / 2, "pack_pickup": -PI / 2}
+const CAR_SIDE := {"pack_wagon": -PI / 2, "pack_pickup": -PI / 2, "oldsmobile": PI}
 
 
 ## سيارة بتصميم GLB من مكتبتك؛ إذا ما لكيناه نرجع للمربعات
