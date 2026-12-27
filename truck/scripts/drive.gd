@@ -496,6 +496,10 @@ func _handle_actions() -> void:
 	if Input.is_action_just_pressed(TGame.act("horn")):
 		traffic.honk_from(player)
 	audio.horn = Input.is_action_pressed(TGame.act("horn"))
+	if Input.is_action_just_pressed(TGame.act("horn_song")):
+		if audio.play_song():
+			traffic.honk_from(player)
+			hud.say("🎺 هورن الأغنية!", 1.2)
 	if Input.is_action_just_pressed(TGame.act("reset")) and state == "drive":
 		_reset_to_road()
 	if Input.is_action_just_pressed(TGame.act("interact")):
@@ -649,6 +653,7 @@ func _physics_process(dt: float) -> void:
 				ai.update(dt, player, traffic, S_CP, trucks)
 				if ai.honk:
 					traffic.honk_from(rival)
+					audio.rival_honk(rival.s - player.s)
 				var now_ramp: String = rival.ramp.get("id", "")
 				if now_ramp != was_ramp and now_ramp != "":
 					var why: String = {"fuel": "يعبّي بانزين", "rest": "يستريح وياكل"}.get(rival.ramp.kind, "")

@@ -3,7 +3,7 @@ extends Node
 ## الحالة العامة: الحفظ، الإعدادات، الأزرار، الخط العربي
 ## برمجة وتطوير ابراهيم الخزرجي — https://ibraprogram.netlify.app/
 
-const VERSION := "0.2.1"
+const VERSION := "0.2.2"
 const SAVE_PATH := "user://save_%d.json"
 const SAVE_PATH_EMB := "user://truck_save_%d.json"
 const SITE := "https://ibraprogram.netlify.app/"
@@ -90,6 +90,7 @@ func _setup_input() -> void:
 	_key("ebrake", [KEY_SPACE], [JOY_BUTTON_B])
 	_key("boost", [KEY_SHIFT], [JOY_BUTTON_A])
 	_key("horn", [KEY_H], [JOY_BUTTON_LEFT_STICK])
+	_key("horn_song", [KEY_J], [])
 	_key("lights", [KEY_L], [JOY_BUTTON_DPAD_UP])
 	_key("deco", [KEY_K], [JOY_BUTTON_DPAD_DOWN])
 	_key("camera", [KEY_C], [JOY_BUTTON_Y])

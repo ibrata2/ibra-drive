@@ -2835,7 +2835,9 @@ func _update_sheep(delta: float) -> void:
 
 
 func _horn() -> void:
-	audio.play("horn", -2.0)
+	# التريلات والشاحنات: بوري هوائي حقيقي • باقي السيارات: الزمّور العادي
+	var big: bool = str(car.stats.get("body", "")).begins_with("semi") or str(car.stats.get("body", "")) in ["truck", "bus", "lorry"]
+	audio.play("horn_air" if big and audio._sounds.has("horn_air") else "horn", -2.0)
 	for g in sheep_groups:
 		var first: Dictionary = g["list"][0]
 		var sp := _route_pos(first["s"], first["u"])

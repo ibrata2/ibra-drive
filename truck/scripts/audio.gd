@@ -1,7 +1,8 @@
 class_name TruckAudio
 extends Node
-## صوت مولّد بالكود (بدون ملفات): محرك ديزل حسب الدورات والحمل، تيربو، فرامل هواء،
-## صرير الإطارات، بوري التريلة، صوت الإشارة، صدمات. الصوت يتغير داخل الكابينة
+## صوت مولّد بالكود: محرك ديزل حسب الدورات والحمل، تيربو، فرامل هواء، صرير الإطارات،
+## صوت الإشارة، صدمات. البوري من ملفات حقيقية (sounds/) وإذا ما موجودة يتولد بالكود.
+## الصوت يتغير داخل الكابينة
 
 const RATE := 22050.0
 
@@ -28,9 +29,50 @@ var inside := false
 var rumble := 0.0
 var last_blink_state := false
 var rng := RandomNumberGenerator.new()
+var horn_p: AudioStreamPlayer      # بوري التريلة الهوائي (يدوم طول ما ماسكه)
+var song_p: AudioStreamPlayer      # هورن الأغنية العراقي
+var rival_p: AudioStreamPlayer     # بوري المنافس
+var horn_vol := 0.0
+
+
+func _snd(file: String, loop := false, loop_from := 0.0) -> AudioStreamPlayer:
+	var path := "res://truck/sounds/" + file
+	if not ResourceLoader.exists(path):
+		return null
+	var st = load(path)
+	if st is AudioStreamOggVorbis:
+		st = st.duplicate()
+		st.loop = loop
+		st.loop_offset = loop_from
+	var p := AudioStreamPlayer.new()
+	p.stream = st
+	add_child(p)
+	return p
+
+
+func play_song() -> bool:
+	if song_p == null:
+		return false
+	if song_p.playing:
+		song_p.stop()
+		return false
+	song_p.play()
+	return true
+
+
+## بوري المنافس: أعلى كل ما كان أقرب
+func rival_honk(dist: float) -> void:
+	if rival_p == null or rival_p.playing:
+		return
+	rival_p.volume_db = clampf(-2.0 - absf(dist) * 0.18, -30.0, -2.0) - (5.0 if inside else 0.0)
+	rival_p.pitch_scale = rng.randf_range(0.94, 1.04)
+	rival_p.play()
 
 
 func _ready() -> void:
+	horn_p = _snd("horn_air.ogg", true, 0.4)
+	song_p = _snd("horn_song.ogg")
+	rival_p = _snd("horn_rival.ogg")
 	player = AudioStreamPlayer.new()
 	var gen := AudioStreamGenerator.new()
 	gen.mix_rate = RATE
@@ -60,6 +102,18 @@ func _process(_dt: float) -> void:
 		blink_click = 1.0
 	last_blink_state = blink_on
 	var vol_in := 0.75 if inside else 1.0
+	if horn_p:
+		# البوري الحقيقي: يبدي من أوله ويدوم بالتكرار، ويطفى بنعومة من تشيل إيدك
+		if horn and not horn_p.playing:
+			horn_p.play()
+			horn_vol = 1.0
+		elif not horn and horn_p.playing:
+			horn_vol -= _dt * 7.0
+			if horn_vol <= 0.0:
+				horn_p.stop()
+		horn_p.volume_db = linear_to_db(maxf(horn_vol, 0.001)) - (6.0 if inside else 0.0)
+	if song_p:
+		song_p.volume_db = -6.0 if inside else 0.0
 	for i in n:
 		turbo = lerpf(turbo, t_target, 0.0004)
 		phase = fmod(phase + fire / RATE, 1.0)
@@ -88,7 +142,7 @@ func _process(_dt: float) -> void:
 		if screech > 0.01:
 			out += sin(turbo_ph * TAU * 0.37 + noise * 0.6) * screech * 0.12
 		# البوري: نغمتين قويتين
-		horn_env = lerpf(horn_env, 1.0 if horn else 0.0, 0.002)
+		horn_env = lerpf(horn_env, 1.0 if horn and horn_p == null else 0.0, 0.002)
 		if horn_env > 0.001:
 			horn_ph = fmod(horn_ph + 311.0 / RATE, 1.0)
 			horn_ph2 = fmod(horn_ph2 + 392.0 / RATE, 1.0)

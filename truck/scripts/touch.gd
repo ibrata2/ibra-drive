@@ -34,10 +34,10 @@ func _layout() -> void:
 	_add("brake", "brake", Vector2(0.73, 0.66), Vector2(0.11, 0.28) * k, "فرامل", true)
 	_add("boost", "boost", Vector2(0.73, 0.5), Vector2(0.11, 0.13) * k, "تعزيز", true)
 	# فوق: الكاميرا، الاستدارة، البوري، الأضواء، الزينة، الخريطة، الإيقاف
-	var top := [["camera", "camera", "كاميرا"], ["cab", "cab", "كابينة"], ["steer_mode", "steer_mode", "استدارة"], ["horn", "horn", "بوري"],
+	var top := [["camera", "camera", "كاميرا"], ["cab", "cab", "كابينة"], ["steer_mode", "steer_mode", "استدارة"], ["horn", "horn", "بوري"], ["horn_song", "horn_song", "أغنية"],
 		["lights", "lights", "أضواء"], ["deco", "deco", "زينة"], ["map", "map", "خريطة"], ["pause", "pause", "إيقاف"]]
 	for i in top.size():
-		_add(top[i][0], top[i][1], Vector2(0.44 + i * 0.07, 0.19), Vector2(0.062, 0.085), top[i][2], top[i][0] == "horn")
+		_add(top[i][0], top[i][1], Vector2(0.40 + i * 0.066, 0.19), Vector2(0.058, 0.085), top[i][2], top[i][0] == "horn")
 	_add("interact", "interact", Vector2(0.42, 0.66), Vector2(0.16, 0.12) * k, "نزول / تفاعل", false)
 
 

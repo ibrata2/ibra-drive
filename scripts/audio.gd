@@ -56,6 +56,11 @@ func _ready() -> void:
 	_sounds["crash"] = _make_crash(0.7, 0.35)
 	_sounds["crack"] = _make_crash(0.45, 0.8)
 	_sounds["horn"] = _make_horn(0.9)
+	# أصوات حقيقية (من مجلد أساطير الطرق): بوري التريلة الهوائي وهورن الأغنية العراقي
+	for k in [["horn_air", "horn_air.ogg"], ["horn_song", "horn_song.ogg"]]:
+		var path: String = "res://truck/sounds/" + k[1]
+		if ResourceLoader.exists(path):
+			_sounds[k[0]] = load(path)
 
 
 func play(snd: String, vol_db := -4.0) -> void:

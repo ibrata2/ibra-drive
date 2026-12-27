@@ -199,7 +199,7 @@ func _draw() -> void:
 	var rx := size.x - 20 * sc
 	if not mob:
 		_txt(steer_name + "  (G)", Vector2(rx - 300 * sc, 34 * sc), int(17 * sc), NEON, HORIZONTAL_ALIGNMENT_RIGHT, 300 * sc)
-		_txt("C كاميرا • F الكابينة • E نزول/تفاعل • H بوري • K زينة • L أضواء • M خريطة", Vector2(16 * sc, size.y - 16 * sc), int(14 * sc), Color(0.75, 0.78, 0.82, 0.8))
+		_txt("C كاميرا • F الكابينة • E نزول/تفاعل • H بوري • J هورن أغنية • K زينة • L أضواء • M خريطة", Vector2(16 * sc, size.y - 16 * sc), int(14 * sc), Color(0.75, 0.78, 0.82, 0.8))
 	else:
 		_txt(steer_name, Vector2(rx - 300 * sc, 104 * sc), int(15 * sc), NEON, HORIZONTAL_ALIGNMENT_RIGHT, 300 * sc)
 	# ---------------- الرسائل
