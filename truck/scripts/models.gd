@@ -385,8 +385,10 @@ static func trailer(kind: String, cargo: String = "") -> Dictionary:
 		box(legs, Vector3(0.14, 0.95, 0.14), Vector3(sx, -0.47, 0), frame_m)
 		box(legs, Vector3(0.3, 0.05, 0.3), Vector3(sx, -0.95, 0), frame_m)
 	res.legs = legs
+	var own_wheels := false
 	if g:
-		var tf := fit_glb(g, L, 0.0, kind == "box")
+		own_wheels = kind == "tanker"
+		var tf := fit_glb(g, L, 0.0, kind in ["box", "tanker"])
 		body.add_child(tf)
 		var tab := _aabb(tf, tf.transform)
 		if tab.size.x > 2.62:
@@ -397,7 +399,8 @@ static func trailer(kind: String, cargo: String = "") -> Dictionary:
 		res.top = tab.position.y + tab.size.y
 		res.glb = true
 		# المقطورة بدون تكستشر: نلبسها خامة بيضاء نظيفة
-		_override_all(tf, mat(Color(0.92, 0.92, 0.9), 0.2, 0.45))
+		if kind == "box":
+			_override_all(tf, mat(Color(0.92, 0.92, 0.9), 0.2, 0.45))
 	elif kind == "tanker":
 		var steel := mat(Color(0.8, 0.82, 0.85), 1.0, 0.22)
 		var t := cyl(body, 1.2, L - 1.2, Vector3(0, 2.45, L * 0.5), steel, Vector3(PI / 2, 0, 0), 28)
@@ -446,8 +449,13 @@ static func trailer(kind: String, cargo: String = "") -> Dictionary:
 		for i in 12:
 			res.deco.append(sphere(body, 0.04, Vector3(sx * 1.3, 1.25, 0.6 + i * 1.08), mat(Color.WHITE, 0, 0.3, 0.0), 6))
 	# حماية جانبية
-	for sx in [-1.0, 1.0]:
+	for sx in ([] if own_wheels else [-1.0, 1.0]):
 		box(body, Vector3(0.04, 0.12, 5.0), Vector3(sx * 1.2, 0.75, 4.6), mat(Color(0.75, 0.75, 0.75), 0.7, 0.3))
+	if own_wheels:
+		# الموديل بعجلاته وأرجله
+		legs.visible = false
+		merge(body, res.brake + res.deco + [legs])
+		return res
 	# ثلاث محاور
 	var r := 0.5
 	for z in [TRAILER_AXLE - 1.3, TRAILER_AXLE, TRAILER_AXLE + 1.3]:
@@ -526,7 +534,7 @@ const CAR_NW := {"D01": [0.42, -1.45, 1.55, 0.86], "D02": [0.4, -1.2, 1.15, 0.8]
 	"D06": [0.55, -2.4, 2.1, 1.0], "D07": [0.85, -1.5, 1.5, 1.1]}
 static var _car_pick := 0
 ## التصاميم اللي طولها على العرض: 1 أو -1 حسب جهة الواجهة
-const CAR_SIDE := {"pack_wagon": -PI / 2, "pack_pickup": -PI / 2, "oldsmobile": PI}
+const CAR_SIDE := {"oldsmobile": PI, "pack_compact": -PI / 2, "pack_hatchback": -PI / 2, "pack_wagon": PI, "pack_coupe": -PI / 2, "pack_suv": -PI / 2, "pack_offroad": -PI / 2, "pack_minivan": -PI / 2, "pack_pickup": PI, "D06": PI / 2}
 
 
 ## سيارة بتصميم GLB من مكتبتك؛ إذا ما لكيناه نرجع للمربعات
@@ -541,6 +549,9 @@ static func _car_glb(kind: String, L: float, W: float) -> Dictionary:
 		return {}
 	# بعض التصاميم واجهتها على جنب: ندورها
 	g.rotation.y = PI + float(CAR_SIDE.get(code, 0.0))
+	# بعض موديلات الباكيت مايلة بزاوية: نعدلها حتى طولها يصير على خط السير
+	if code.begins_with("pack_"):
+		g.rotation.y += _yaw_fix(g)
 	var f := fit_glb(g, L, -L * 0.5, false)
 	var res := {"node": f, "code": code}
 	if CAR_NW.has(code):
@@ -552,6 +563,57 @@ static func _car_glb(kind: String, L: float, W: float) -> Dictionary:
 				w.position = Vector3(sx * nw[3] * W / 1.8, wr, z * L / 4.6)
 				f.add_child(w)
 	return res
+
+
+static var _yaw_cache := {}
+
+
+## زاوية تصحيح من توزيع نقاط المجسم (المحور الطويل لازم يكون على Z)
+static func _yaw_fix(g: Node3D) -> float:
+	var key := g.scene_file_path
+	if _yaw_cache.has(key):
+		return _yaw_cache[key]
+	var pts: Array = []
+	var stack: Array = [[g, g.transform]]
+	while not stack.is_empty():
+		var it: Array = stack.pop_back()
+		var n: Node = it[0]
+		var xf: Transform3D = it[1]
+		if n is MeshInstance3D and (n as MeshInstance3D).mesh:
+			var m: Mesh = (n as MeshInstance3D).mesh
+			for si in m.get_surface_count():
+				var v: PackedVector3Array = m.surface_get_arrays(si)[Mesh.ARRAY_VERTEX]
+				var step := maxi(1, v.size() / 400)
+				for k in range(0, v.size(), step):
+					pts.append(xf * v[k])
+		for c in n.get_children():
+			if c is Node3D:
+				stack.append([c, xf * (c as Node3D).transform])
+	var mx := 0.0
+	var mz := 0.0
+	for p in pts:
+		mx += p.x
+		mz += p.z
+	mx /= maxf(pts.size(), 1)
+	mz /= maxf(pts.size(), 1)
+	var cxx := 0.0
+	var czz := 0.0
+	var cxz := 0.0
+	for p in pts:
+		cxx += (p.x - mx) * (p.x - mx)
+		czz += (p.z - mz) * (p.z - mz)
+		cxz += (p.x - mx) * (p.z - mz)
+	# زاوية المحور الرئيسي نسبة لـ X، والمطلوب يكون على Z
+	var ang := 0.5 * atan2(2.0 * cxz, cxx - czz)
+	var fix := ang - PI / 2.0
+	while fix > PI / 2.0:
+		fix -= PI
+	while fix < -PI / 2.0:
+		fix += PI
+	if absf(fix) < 0.05:
+		fix = 0.0
+	_yaw_cache[key] = fix
+	return fix
 
 
 static func car(kind: String, col := Color.WHITE) -> Dictionary:
