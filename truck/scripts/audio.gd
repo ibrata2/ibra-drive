@@ -70,7 +70,8 @@ func rival_honk(dist: float) -> void:
 
 
 func _ready() -> void:
-	horn_p = _snd("horn_air.ogg", true, 0.4)
+	var hf := Custom.horn_file()
+	horn_p = _snd(hf, true, 0.4 if hf == "horn_air.ogg" else 0.6) if hf != "" else null
 	song_p = _snd("horn_song.ogg")
 	rival_p = _snd("horn_rival.ogg")
 	player = AudioStreamPlayer.new()

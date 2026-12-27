@@ -1,0 +1,37 @@
+[remap]
+
+importer="texture"
+type="CompressedTexture2D"
+uid="uid://dves1888jwhai"
+path="res://.godot/imported/bmw_g80_10.png-69465cee55f902e3b0edb78154a4e21e.ctex"
+metadata={
+"vram_texture": false
+}
+generator_parameters={
+"md5": "10eec9a3a889e16dfdcfa870cb521949"
+}
+
+[deps]
+
+source_file="res://truck/models/cars/bmw_g80_10.png"
+dest_files=["res://.godot/imported/bmw_g80_10.png-69465cee55f902e3b0edb78154a4e21e.ctex"]
+
+[params]
+
+compress/mode=0
+compress/high_quality=false
+compress/lossy_quality=0.7
+compress/hdr_compression=1
+compress/normal_map=0
+compress/channel_pack=0
+mipmaps/generate=true
+mipmaps/limit=-1
+roughness/mode=0
+roughness/src_normal=""
+process/fix_alpha_border=true
+process/premult_alpha=false
+process/normal_map_invert_y=false
+process/hdr_as_srgb=false
+process/hdr_clamp_exposure=false
+process/size_limit=0
+detect_3d/compress_to=1

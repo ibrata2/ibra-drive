@@ -20,6 +20,8 @@ var lane := 2
 var ramp: Dictionary = {}     # المخرج الحالي (فارغ = على الطريق الرئيسي)
 var ramp_armed := ""          # اللاعب طلب النزول للمخرج القادم
 var ramp_lane := 0            # مسار داخل المخرج: 0 الداخلي، 1 الخارجي
+var pref_ramp_lane := 0       # المسار المفضل من يدخل (اللاعب الخارجي، المنافس الداخلي)
+var other: TruckSim = null    # التريلة الثانية: إذا أخذت مسار ندخل بالمسار الفاضي
 var fatigue := 0.0
 var gear := 1
 var rpm := 700.0
@@ -55,6 +57,9 @@ var fragile := 0.3
 var top_kmh := 118.0
 var fuel_lph := 34.0          # لتر/ساعة بالحمل المتوسط
 var tank_l := 400.0
+var shift_time := 0.35        # وقت تبديل الغيار (الكير الأسرع = أقل)
+var lc_mult := 1.0            # التايرات الأحسن = تغيير مسار أسرع
+var draft := 0.0              # السحب ورا المنافس (يقلل الهوا ويشحن التعزيز)
 
 # إدخال
 var in_gas := 0.0
@@ -81,7 +86,7 @@ func setup_spec(spec: Dictionary) -> void:
 func lane_change_time() -> float:
 	var mf := clampf((mass() - 12000.0) / 30000.0, 0.0, 1.0)
 	# التعب يبطّئ ردة الفعل
-	return clampf(0.55 + mf * 0.45 + v / 34.0 * 0.2, 0.55, 1.2) * (1.0 + maxf(fatigue - 0.7, 0.0) * 1.5)
+	return clampf(0.55 + mf * 0.45 + v / 34.0 * 0.2, 0.55, 1.2) * (1.0 + maxf(fatigue - 0.7, 0.0) * 1.5) * lc_mult
 
 
 func request_lane(dir: int) -> bool:
@@ -155,7 +160,10 @@ func step(dt: float) -> void:
 			if r.id == ramp_armed and s >= r.s_start + 40.0 and s < r.s_start + 160.0:
 				ramp = r
 				ramp_armed = ""
-				ramp_lane = 0
+				ramp_lane = pref_ramp_lane
+				# كل محطة بيها مكانين: إذا التريلة الثانية بالمكان، ناخذ الثاني
+				if other and not other.ramp.is_empty() and other.ramp.get("id", "") == r.id and other.ramp_lane == ramp_lane and absf(other.s - s) < 160.0:
+					ramp_lane = 1 - ramp_lane
 				break
 			if r.id == ramp_armed and s > r.s_start + 160.0:
 				ramp_armed = ""
@@ -171,10 +179,10 @@ func step(dt: float) -> void:
 	if auto_gear and shift_t <= 0.0:
 		if rpm > 1950.0 and gear < GEARS.size():
 			gear += 1
-			shift_t = 0.35
+			shift_t = shift_time
 		elif rpm < 1050.0 and gear > 1:
 			gear -= 1
-			shift_t = 0.3
+			shift_t = shift_time * 0.85
 	var gas := in_gas
 	if fuel <= 0.0:
 		gas = 0.0
@@ -188,7 +196,7 @@ func step(dt: float) -> void:
 	f_drive = minf(f_drive, m * G * 0.55 * 0.6 * grip)
 	if kmh() > top_kmh * (1.12 if boosting else 1.0):
 		f_drive = 0.0
-	var f_drag := 0.5 * 1.2 * 6.2 * v * v
+	var f_drag := 0.5 * 1.2 * 6.2 * v * v * (1.0 - draft * 0.45)
 	var f_roll := 0.0065 * m * G * (1.0 + offroad * 4.0)
 	var f_grade := m * G * road.slope(s)
 	var f_brake := (in_brake * brake_k + (0.9 if in_ebrake else 0.0)) * m * G
@@ -219,7 +227,7 @@ func step(dt: float) -> void:
 	if boosting:
 		boost = maxf(boost - dt * 0.12, 0.0)
 	else:
-		boost = minf(boost + dt * 0.03, 1.0)
+		boost = minf(boost + dt * (0.03 + draft * 0.12), 1.0)
 	fuel = maxf(fuel - fuel_lph * (0.25 + gas * 0.9) * (m / 33000.0) * dt / 3600.0 / tank_l * 18.0, 0.0)
 	stopped_t = stopped_t + dt if absf(v) < 0.4 else 0.0
 	# ---------------- الحمولة السائلة تتموّج مع الفرامل والتسارع

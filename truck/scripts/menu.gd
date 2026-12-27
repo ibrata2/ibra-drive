@@ -47,7 +47,11 @@ func _ready() -> void:
 	page.add_theme_constant_override("separation", 10)
 	scroll.add_child(page)
 	offers = Contracts.offers(int(TGame.data.deliveries) * 7 + 3)
-	if TGame.arg("contracts") != "":
+	if TGame.arg("garage") != "":
+		show_shop(TGame.arg("garage")) if TGame.arg("garage") != "1" else show_garage()
+	elif TGame.arg("story") != "":
+		show_story()
+	elif TGame.arg("contracts") != "":
 		show_contracts()
 	elif TGame.arg("settings") != "":
 		show_settings()
@@ -100,27 +104,49 @@ func _build_garage() -> void:
 		Models.box(self, Vector3(3.0, 0.1, 0.4), p + Vector3(0, 0.4, 0), Models.mat(Color(1, 0.95, 0.85), 0, 0.3, 3.0))
 	truck_root = Node3D.new()
 	add_child(truck_root)
-	var col := Color(TGame.data.truck_color[0], TGame.data.truck_color[1], TGame.data.truck_color[2])
-	var tr := Models.tractor(col, 0)
+	deco_mat = ShaderMaterial.new()
+	deco_mat.shader = DecoShader
+	rebuild_truck()
+	cam = Camera3D.new()
+	cam.fov = 50.0
+	add_child(cam)
+	cam.current = true
+
+
+var preview: Dictionary = {}
+var cab: Cab
+var cam_focus := "orbit"
+var map: TruckMap
+
+
+## يبني تريلة الكراج بكل الزينة اللي مركبها اللاعب
+func rebuild_truck() -> void:
+	for c in truck_root.get_children():
+		c.queue_free()
+	var tr := Models.tractor(Custom.paint_color(), int(Custom.eq("tractor").style))
 	truck_root.add_child(tr.root)
 	tr.root.position = Vector3(0, 0, -2.0)
 	var trl := Models.trailer("box")
-	truck_root.add_child(trl.root)
-	trl.root.position = Vector3(0, 0, -2.3)
-	deco_mat = ShaderMaterial.new()
-	deco_mat.shader = DecoShader
-	deco_mat.set_shader_parameter("pattern", 4)
+	tr.root.add_child(trl.root)
+	trl.root.position = Vector3(0, 0, -0.3)
+	var leds := Custom.dress(tr, trl, "box")
+	if tr.has("glb_node") and str(Custom.data().equip.paint) != "red":
+		var pp := Custom.part("paint", str(Custom.data().equip.paint))
+		Custom.repaint(tr.glb_node, Custom.paint_color(), float(pp.get("metal", 0.3)))
+	var lamps := Custom.eq("lamps")
+	deco_mat.set_shader_parameter("pattern", 4 if lamps.get("rainbow", false) else int(Custom.eq("led").pattern))
+	deco_mat.set_shader_parameter("base_color", Custom.lamp_color())
+	deco_mat.set_shader_parameter("on", 1.0)
 	var i := 0
-	for d in tr.deco + trl.deco:
+	for d in tr.deco + trl.deco + leds:
 		(d as MeshInstance3D).material_override = deco_mat
 		(d as MeshInstance3D).set_instance_shader_parameter("idx", float(i))
 		i += 1
 	for l in tr.lights:
 		(l as MeshInstance3D).material_override = Models.mat(Color(1, 0.97, 0.85), 0, 0.2, 4.0)
-	cam = Camera3D.new()
-	cam.fov = 50.0
-	add_child(cam)
-	cam.current = true
+	cab = Cab.new(tr.body)
+	Custom.dress_cab(cab)
+	preview = tr
 
 
 func _process(dt: float) -> void:
@@ -132,10 +158,31 @@ func _process(dt: float) -> void:
 		cam.position = Vector3(-7.5, 3.2, -14.5)
 		cam.look_at(Vector3(0.2, 2.1, -5.0))
 		return
-	truck_root.rotation.y = t * 0.18
-	var p := Vector3(-6.0, 3.6, 17.0)
-	cam.position = p
-	cam.look_at(Vector3(4.2, 2.6, 0.0))
+	var inside := cam_focus == "interior"
+	if cab:
+		cab.set_visible(inside)
+		if inside:
+			cab.beads.rotation.z = sin(t * 1.3) * 0.15
+	if preview.has("glb_node") and is_instance_valid(preview.glb_node):
+		(preview.glb_node as Node3D).visible = not inside
+	match cam_focus:
+		"front":
+			# الواجهة مقابيل الكاميرا (زاوية 3/4 مثل اللعبة الأصلية)
+			truck_root.rotation.y = lerp_angle(truck_root.rotation.y, PI - 0.6 + sin(t * 0.4) * 0.12, dt * 2.0)
+			cam.position = cam.position.lerp(Vector3(-7.6, 2.9, 11.0), dt * 3.0)
+			cam.look_at(Vector3(-1.2, 2.0, 5.2))
+		"side":
+			truck_root.rotation.y = lerp_angle(truck_root.rotation.y, PI * 0.5 + sin(t * 0.3) * 0.2, dt * 2.0)
+			cam.position = cam.position.lerp(Vector3(-5.0, 3.8, 20.0), dt * 3.0)
+			cam.look_at(Vector3(3.5, 2.4, 0.0))
+		"interior":
+			truck_root.rotation.y = 0.0
+			cam.global_position = truck_root.global_transform * Vector3(-0.55, 2.75, -5.75)
+			cam.global_rotation = Vector3(-0.1 + sin(t * 0.3) * 0.04, -0.15 + sin(t * 0.35) * 0.3, 0.0)
+		_:
+			truck_root.rotation.y = t * 0.18
+			cam.position = cam.position.lerp(Vector3(-6.0, 3.6, 17.0), dt * 3.0)
+			cam.look_at(Vector3(4.2, 2.6, 0.0))
 
 
 # ------------------------------------------------------------------ أدوات
@@ -197,12 +244,17 @@ func _space(h := 8.0) -> void:
 # ------------------------------------------------------------------ الصفحات
 func show_main() -> void:
 	_clear()
+	_map(false)
+	cam_focus = "orbit"
 	_title("IBRA TRUCK", 52, Color(0.35, 0.8, 1.0))
 	_title("أساطير الطرق", 44)
-	_text("الطريق الدولي: بغداد ← الحلة (المرحلة الأولى)", 18)
+	var ch := int(TGame.data.get("chapter", 0))
+	_text("القصة: %d / %d فصول  •  الأداء %d%%  •  الزينة %d%%" % [mini(ch, Contracts.CHAPTERS.size()), Contracts.CHAPTERS.size(), Custom.perf_pct(), Custom.deco_pct()], 18)
 	_text("الفلوس: %s   •   التوصيلات: %d   •   الفوز: %d   •   السمعة: %d" % [TGame.money_str(int(TGame.data.money)), int(TGame.data.deliveries), int(TGame.data.wins), int(TGame.data.rep)], 16, Color(1, 0.85, 0.45))
 	_space(10)
-	var first := _btn("رحلة توصيل ومنافسة", func(): sel_mode = "delivery"; show_contracts(), Color(0.55, 0.3, 0.05), 64)
+	var first := _btn("القصة: مسيرة الأسطورة 🗺", func(): show_story(), Color(0.55, 0.3, 0.05), 64)
+	_btn("عقود توصيل حرة (فلوس)", func(): show_routes(), Color(0.12, 0.3, 0.45))
+	_btn("الكراج والمحل 🔧 (تطوير وزينة)", func(): show_garage(), Color(0.45, 0.12, 0.35), 60)
 	_btn("قيادة حرة (بدون منافس ولا وقت)", func(): _start(Contracts.make_trip("dates", "", "afternoon", "clear", "free")), Color(0.1, 0.32, 0.22))
 	_btn("الإعدادات", func(): show_settings())
 	_btn("حول اللعبة", func(): show_about())
@@ -215,9 +267,12 @@ func show_main() -> void:
 	first.grab_focus()
 
 
-func show_contracts() -> void:
+func show_contracts(from := "baghdad", to := "hilla") -> void:
 	_clear()
-	_title("عقود النقل: بغداد ← الحلة", 32)
+	_map(false)
+	cam_focus = "orbit"
+	offers = Contracts.offers(int(TGame.data.deliveries) * 7 + 3 + hash(from) % 97, from, to)
+	_title("عقود النقل: " + Contracts.route_name(from, to), 32)
 	_text("اختار حمولة. نوع المقطورة يتغير حسب الحمل، والوزن يأثر على القيادة.", 16)
 	var first: Button = null
 	for o in offers:
@@ -237,13 +292,223 @@ func show_contracts() -> void:
 		if first == null:
 			first = b
 	_space(6)
+	_btn("رجوع", func(): show_routes(), Color(0.2, 0.2, 0.22))
+	if first:
+		first.grab_focus()
+
+
+func _map(on: bool) -> void:
+	if map == null:
+		map = TruckMap.new()
+		map.anchor_left = 0.02
+		map.anchor_right = 0.56
+		map.anchor_top = 0.06
+		map.anchor_bottom = 0.94
+		map.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		ui.add_child(map)
+		ui.move_child(map, 0)
+	map.visible = on
+
+
+func show_routes() -> void:
+	_clear()
+	_map(true)
+	cam_focus = "orbit"
+	_title("عقود حرة", 34)
+	_text("الطرق اللي فتحتها بالقصة. كل رحلة تجيبلك فلوس تطوّر بيها تريلتك.", 16)
+	for r in Contracts.open_routes():
+		var from: String = r[0]
+		var to: String = r[1]
+		_btn(Contracts.route_name(from, to), func(): show_contracts(from, to), Color(0.1, 0.2, 0.3))
+		_btn(Contracts.route_name(to, from), func(): show_contracts(to, from), Color(0.1, 0.17, 0.26))
+	_space(6)
+	_btn("رجوع", func(): show_main(), Color(0.2, 0.2, 0.22))
+
+
+func show_story() -> void:
+	_clear()
+	_map(true)
+	cam_focus = "orbit"
+	var ch := int(TGame.data.get("chapter", 0))
+	_title("مسيرة الأسطورة", 36)
+	if ch >= Contracts.CHAPTERS.size():
+		_text("🏆 خلصت القصة! إنت أسطورة الطرق. تكدر تعيد أي فصل.", 18, Color(1, 0.85, 0.4))
+	else:
+		_text("وصّل الحمل وعبر منافس كل طريق حتى تفتح المحافظة الجاية. المنافسين يقوون كل فصل، فطوّر تريلتك بالكراج.", 16)
+	var first: Button = null
+	for i in Contracts.CHAPTERS.size():
+		var c: Dictionary = Contracts.CHAPTERS[i]
+		var r: Dictionary = Contracts.RIVALS[c.rival]
+		var lab := "%s\n%s  •  المنافس: %s «%s»" % [c.title, Contracts.route_name(c.from, c.to), r.name, r.title]
+		var idx := i
+		if i < ch:
+			var b := _btn("✓ " + lab, func(): show_chapter(idx), Color(0.14, 0.3, 0.16), 78)
+			b.add_theme_font_size_override("font_size", 17)
+		elif i == ch:
+			var b2 := _btn("▶ " + lab, func(): show_chapter(idx), Color(0.6, 0.35, 0.05), 82)
+			b2.add_theme_font_size_override("font_size", 18)
+			first = b2
+		else:
+			var b3 := _btn("🔒 " + lab, func(): pass, Color(0.16, 0.16, 0.18), 74)
+			b3.add_theme_font_size_override("font_size", 16)
+			b3.disabled = true
+	_space(6)
 	_btn("رجوع", func(): show_main(), Color(0.2, 0.2, 0.22))
 	if first:
 		first.grab_focus()
 
 
+func show_chapter(i: int) -> void:
+	_clear()
+	_map(true)
+	map.selected = i
+	var c: Dictionary = Contracts.CHAPTERS[i]
+	var r: Dictionary = Contracts.RIVALS[c.rival]
+	var trip := Contracts.chapter_trip(i)
+	_title(c.title, 32)
+	_text(Contracts.route_name(c.from, c.to), 22, Color(0.4, 0.85, 1.0))
+	_text(str(c.intro).replace("\\n", "\n"), 18, Color(0.92, 0.92, 0.95))
+	_space(4)
+	_text("المنافس: %s «%s» من %s  •  قوته %d/5" % [r.name, r.title, r.city, r.power], 17, Color(1, 0.6, 0.45))
+	_text("الحمل: %s  •  الأجر: %s  •  جائزة الفوز: %s" % [trip.cargo_name, TGame.money_str(trip.pay), TGame.money_str(trip.prize)], 17, Color(1, 0.85, 0.45))
+	_text("تريلتك: الأداء %d%%  •  الزينة %d%%" % [Custom.perf_pct(), Custom.deco_pct()], 16)
+	_space(4)
+	var go := _btn("انطلق!", func(): _start(trip), Color(0.6, 0.3, 0.04), 64)
+	_btn("الكراج قبل السفر", func(): show_garage(), Color(0.45, 0.12, 0.35))
+	_btn("رجوع", func(): map.selected = -1; show_story(), Color(0.2, 0.2, 0.22))
+	go.grab_focus()
+
+
+# ------------------------------------------------------------------ الكراج والمحل
+const FOCUS := {"bumper": "front", "visor": "front", "lamps": "front", "led": "front", "paint": "front", "tractor": "front",
+	"mural": "side", "trailer": "side", "neon": "side", "interior": "interior"}
+var shop_msg := ""
+
+
+func _stats_line() -> void:
+	_text("الأداء %d%%   •   الزينة %d%%   •   فلوسك: %s" % [Custom.perf_pct(), Custom.deco_pct(), TGame.money_str(int(TGame.data.money))], 18, Color(1, 0.85, 0.45))
+
+
+func show_garage() -> void:
+	_clear()
+	_map(false)
+	cam_focus = "orbit"
+	_title("الكراج والمحل", 36)
+	_stats_line()
+	_text("اختار القسم. كل قطعة تشتريها تنركب فوراً وتشوفها على التريلة.", 15)
+	var groups := [["perf", "⚙ الأداء"], ["look", "🎨 الشكل"], ["deco", "✨ الزينة (ديكوترا)"]]
+	for g in groups:
+		_text(g[1], 20, Color(0.4, 0.85, 1.0))
+		var row := HFlowContainer.new()
+		row.layout_direction = Control.LAYOUT_DIRECTION_RTL
+		row.add_theme_constant_override("h_separation", 8)
+		row.add_theme_constant_override("v_separation", 8)
+		page.add_child(row)
+		for c in Custom.CATS:
+			if c[2] != g[0]:
+				continue
+			var cat: String = c[0]
+			var b := _btn(c[1], func(): show_shop(cat), Color(0.14, 0.18, 0.26), 48)
+			b.reparent(row)
+			b.custom_minimum_size = Vector2(170, 48)
+			b.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_space(8)
+	_btn("رجوع", func(): show_main(), Color(0.2, 0.2, 0.22))
+
+
+func show_shop(cat: String) -> void:
+	_clear()
+	_map(false)
+	cam_focus = FOCUS.get(cat, "orbit")
+	var title := ""
+	for c in Custom.CATS:
+		if c[0] == cat:
+			title = c[1]
+	_title(title, 32)
+	_stats_line()
+	if shop_msg != "":
+		_text(shop_msg, 17, Color(1, 0.5, 0.4) if shop_msg.begins_with("فلوسك") else Color(0.4, 1, 0.55))
+		shop_msg = ""
+	if cat == "mural":
+		_text("الرسوم تبين على مقطورة الصندوق والتبريد.", 14)
+	var first: Button = null
+	for p in Custom.PARTS[cat]:
+		var id: String = p.id
+		var owned := Custom.owns(cat, id)
+		var on := Custom.has_eq(cat, id)
+		var st := "✅ مركّب" if on else ("مملوك – اضغط حتى تركبه" if owned else TGame.money_str(int(p.price)))
+		var txt := "%s\n%s" % [p.name, st]
+		if p.get("desc", "") != "":
+			txt += "  •  " + str(p.desc)
+		var col := Color(0.12, 0.35, 0.18) if on else (Color(0.13, 0.2, 0.3) if owned else Color(0.28, 0.16, 0.06))
+		var b := _btn(txt, func(): _shop_pick(cat, id), col, 70)
+		b.add_theme_font_size_override("font_size", 17)
+		if first == null:
+			first = b
+	if cat == "mural":
+		_btn("📁 اختار صورة من جهازك", func(): _pick_image(), Color(0.1, 0.3, 0.5))
+	if cat == "visor":
+		_text("الاسم على تاج السقف (يبين ويه تاج النجوم والملك):", 15)
+		var le := LineEdit.new()
+		le.text = str(Custom.data().get("plate", ""))
+		le.max_length = 22
+		le.alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		le.custom_minimum_size = Vector2(0, 46)
+		le.text_submitted.connect(func(tx): Custom.data().plate = tx; TGame.save_game(); rebuild_truck())
+		le.focus_exited.connect(func(): Custom.data().plate = le.text; TGame.save_game(); rebuild_truck())
+		page.add_child(le)
+	_space(6)
+	_btn("رجوع للكراج", func(): show_garage(), Color(0.2, 0.2, 0.22))
+	if first:
+		first.grab_focus()
+
+
+func _shop_pick(cat: String, id: String) -> void:
+	if Custom.owns(cat, id):
+		Custom.equip(cat, id)
+		shop_msg = "تم التركيب ✓"
+	else:
+		var err := Custom.buy(cat, id)
+		shop_msg = err if err != "" else "اشتريتها وانركبت ✓"
+	if cat == "mural" and id == "custom" and str(Custom.data().get("custom_img", "")) == "" and Custom.owns(cat, id):
+		_pick_image()
+	rebuild_truck()
+	show_shop(cat)
+
+
+func _pick_image() -> void:
+	if not Custom.owns("mural", "custom"):
+		shop_msg = "اشتري «صورتك أنت» أول"
+		show_shop("mural")
+		return
+	var fd := FileDialog.new()
+	fd.file_mode = FileDialog.FILE_MODE_OPEN_FILE
+	fd.access = FileDialog.ACCESS_FILESYSTEM
+	fd.use_native_dialog = true
+	fd.filters = PackedStringArray(["*.png, *.jpg, *.jpeg, *.webp ; الصور"])
+	fd.title = "اختار صورة للمقطورة"
+	add_child(fd)
+	fd.file_selected.connect(func(path):
+		var img := Image.load_from_file(path)
+		if img:
+			if img.get_width() > 2048:
+				img.resize(2048, int(2048.0 * img.get_height() / img.get_width()))
+			var dst := "user://custom_mural.png"
+			img.save_png(dst)
+			Custom._mural_cache.clear()
+			Custom.data().custom_img = dst
+			Custom.equip("mural", "custom")
+			shop_msg = "انطبعت صورتك على المقطورة ✓"
+		rebuild_truck()
+		show_shop("mural")
+		fd.queue_free())
+	fd.canceled.connect(func(): fd.queue_free())
+	fd.popup_centered_ratio(0.7)
+
+
 func show_settings() -> void:
 	_clear()
+	_map(false)
 	_title("الإعدادات", 36)
 	var sm: int = TGame.setting("steer_mode", 0)
 	_btn("وضع القيادة: " + TGame.STEER_NAMES[sm], func(): TGame.set_setting("steer_mode", (sm + 1) % 3); show_settings())
@@ -267,6 +532,7 @@ func show_settings() -> void:
 
 func show_about() -> void:
 	_clear()
+	_map(false)
 	_title("حول اللعبة", 36)
 	_text("IBRA TRUCK – أساطير الطرق", 24, Color(0.35, 0.8, 1.0))
 	_text("برمجة وتطوير ابراهيم الخزرجي", 24, Color(1, 0.85, 0.45))

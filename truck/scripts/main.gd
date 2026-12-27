@@ -24,6 +24,8 @@ func _ready() -> void:
 	if TGame.arg("drive") != "" or TGame.arg("s") != "" or TGame.arg("test") != "" or TGame.arg("legends-test") != "":
 		if TGame.arg("free") != "":
 			TGame.trip = Contracts.make_trip("dates", "", "afternoon", "clear", "free")
+		elif TGame.arg("chapter") != "":
+			TGame.trip = Contracts.chapter_trip(int(TGame.arg("chapter")))
 		elif TGame.arg("cargo") != "":
 			TGame.trip = Contracts.make_trip(TGame.arg("cargo"), "abu_jasim", TGame.arg("time", "afternoon"), TGame.arg("weather", "clear"), "delivery")
 		goto_drive()
@@ -50,6 +52,12 @@ func goto_contracts() -> void:
 	goto_menu()
 	await get_tree().process_frame
 	current.call("show_contracts")
+
+
+func goto_garage() -> void:
+	goto_menu()
+	await get_tree().process_frame
+	current.call("show_garage")
 
 
 func goto_drive() -> void:

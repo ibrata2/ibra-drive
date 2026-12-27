@@ -167,7 +167,11 @@ func height_at(s: float, d: float) -> float:
 	if ad > edge:
 		# الأرض تنزل شوية بعد الكتف (ساقية) وترجع
 		var k := ad - edge
-		y += -0.55 * smoothstep(0.0, 3.0, k) * (1.0 - smoothstep(6.0, 14.0, k)) + terrain_noise(point(s, d)) * smoothstep(10.0, 60.0, k)
+		var pt := point(s, d)
+		y += -0.55 * smoothstep(0.0, 3.0, k) * (1.0 - smoothstep(6.0, 14.0, k)) + terrain_noise(pt) * smoothstep(10.0, 60.0, k)
+		# تلال وجبال بعيدة (الشمال وكردستان)
+		if far_hills > 0.0:
+			y += far_hills * (0.5 + 0.5 * _hill_noise(pt)) * smoothstep(70.0, 420.0, k)
 	# المخارج مرتفعة شوية عن الأرض
 	for r in ramps:
 		if s > r.s_start and s < r.s_end:
@@ -178,6 +182,19 @@ func height_at(s: float, d: float) -> float:
 
 
 static var _tn: FastNoiseLite
+
+
+static var far_hills := 0.0
+static var _hn: FastNoiseLite
+
+
+static func _hill_noise(p: Vector3) -> float:
+	if _hn == null:
+		_hn = FastNoiseLite.new()
+		_hn.seed = 5
+		_hn.frequency = 0.0028
+		_hn.fractal_octaves = 4
+	return _hn.get_noise_2d(p.x, p.z)
 
 
 static func terrain_noise(p: Vector3) -> float:

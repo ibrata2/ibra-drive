@@ -3,7 +3,7 @@ extends RefCounted
 ## حركة المرور: سيارات تمشي بالمسارات، تتبع اللي قدامها (IDM)، تغيّر مسار وتتجاوز،
 ## تشغّل الإشارة، تتفاعل ويه البوري، والاتجاه المعاكس على الجهة الثانية من الجزرة
 
-const KINDS := ["sedan", "sedan", "sedan", "taxi", "taxi", "suv", "suv", "pickup", "pickup", "kia_bus", "coaster", "kia_cargo", "oil_tanker", "lorry", "stuta"]
+const KINDS := ["sedan", "sedan", "sedan", "taxi", "taxi", "suv", "suv", "pickup", "pickup", "kia_bus", "coaster", "kia_cargo", "oil_tanker", "lorry", "stuta", "ambulance"]
 const COLORS := [Color(0.92, 0.92, 0.92), Color(0.12, 0.12, 0.13), Color(0.7, 0.7, 0.72), Color(0.55, 0.08, 0.06), Color(0.15, 0.25, 0.45), Color(0.85, 0.83, 0.78)]
 
 var road: Road
@@ -116,15 +116,20 @@ func honk_from(ts: TruckSim) -> void:
 		if c.dir < 0:
 			continue
 		var gap: float = c.s - ts.rect_s_max()
-		if gap > 0.0 and gap < 70.0 and absf(c.d - ts.d) < 2.4:
-			c.lc_t = 0.0
+		if gap > -2.0 and gap < 130.0 and absf(c.d - ts.d) < 3.0:
+			c.lc_t = minf(c.lc_t, 0.15)
 			c.honked = true
+			c.honk_t = 4.0
 
 
 func update(dt: float, player: TruckSim, trucks: Array) -> void:
 	for c in cars:
 		# منطقة السيطرة: كل السيارات تخفف وتطلع من المسار الأيسر
 		var v_des: float = c.v_des
+		# بعد البوري: يسرّع شوية حتى يبتعد عنك لحد ما يلكى مجال يفسح
+		c.honk_t = maxf(float(c.get("honk_t", 0.0)) - dt, 0.0)
+		if c.honk_t > 0.0:
+			v_des *= 1.3
 		if checkpoint_s > 0.0 and c.dir > 0:
 			var k: float = c.s - checkpoint_s
 			if k > -260.0 and k < 30.0:
@@ -147,7 +152,8 @@ func update(dt: float, player: TruckSim, trucks: Array) -> void:
 			c.lc_t = rng.randf_range(1.5, 4.0)
 			var want := 0
 			var slow: bool = gap < 60.0 and lv < c.v_des * 0.9
-			if c.get("honked", false):
+			var honked: bool = c.get("honked", false)
+			if honked:
 				slow = true
 				c.honked = false
 			if checkpoint_s > 0.0 and c.dir > 0 and c.lane == 0 and absf(c.s - checkpoint_s) < 260.0:
@@ -156,10 +162,16 @@ func update(dt: float, player: TruckSim, trucks: Array) -> void:
 				want = -1 if _lane_free(c, c.lane - 1, trucks) else (1 if _lane_free(c, c.lane + 1, trucks) else 0)
 			elif c.lane < Road.LANES - 1 and rng.randf() < 0.3 and _lane_free(c, c.lane + 1, trucks):
 				want = 1
+			if honked and want == 0:
+				# يفسح للجهة الثانية إذا الأولى مشغولة، وإذا ما كو مكان يسرّع ويبعد
+				want = 1 if _lane_free(c, c.lane + 1, trucks) else (-1 if _lane_free(c, c.lane - 1, trucks) else 0)
+				if want == 0:
+					c.lc_t = 0.4
 			if want != 0 and _lane_free(c, c.lane + want, trucks):
 				c.lane += want
 				c.blink = want
 				c.blink_t = 2.5
+				c.honk_t = 0.0
 		var dt_d := Road.lane_center(c.lane)
 		var prev_d: float = c.d
 		c.d = move_toward(c.d, dt_d, dt * 1.6)
@@ -174,6 +186,10 @@ func update(dt: float, player: TruckSim, trucks: Array) -> void:
 		for w in c.m.wheels:
 			(w.get_node("spin") as Node3D).rotation.x = -c.spin
 		var t := Time.get_ticks_msec() / 1000.0
+		if c.kind == "ambulance" and c.m.siren.size() == 2:
+			var on := fmod(t * 3.0, 1.0) < 0.5
+			(c.m.siren[0] as MeshInstance3D).material_override = Models.mat(Color(1, 0.1, 0.1), 0, 0.3, 5.0 if on else 0.0)
+			(c.m.siren[1] as MeshInstance3D).material_override = Models.mat(Color(0.1, 0.3, 1), 0, 0.3, 0.0 if on else 5.0)
 		for i in c.m.brake.size():
 			(c.m.brake[i] as MeshInstance3D).material_override = Models.mat(Color(0.9, 0.06, 0.04), 0, 0.3, 3.0 if c.brake else 0.35)
 

@@ -22,6 +22,8 @@ var lights_on := false
 var deco_on := false
 var deco_pattern := 1
 var deco_color := Color(0.2, 0.65, 1.0)
+var extra_deco: Array = []      # مصابيح الزينة اللي ركبتها من المحل
+var trailer_kind := ""
 var deco_mat: ShaderMaterial
 var head_l: Array = []
 var smoke: GPUParticles3D
@@ -71,6 +73,7 @@ func _init(s: TruckSim, r: Road, parent: Node3D, paint: Color, trailer_kind: Str
 
 
 func set_trailer(kind: String, cargo: String) -> void:
+	trailer_kind = kind
 	for c in tr_node.get_children():
 		c.queue_free()
 	has_trailer = kind != ""
@@ -89,6 +92,9 @@ func _apply_deco_mat() -> void:
 	var all: Array = tractor.deco.duplicate()
 	if not trailer.is_empty():
 		all.append_array(trailer.deco)
+	for x in extra_deco:
+		if is_instance_valid(x):
+			all.append(x)
 	for d in all:
 		var mi: MeshInstance3D = d
 		mi.material_override = deco_mat
@@ -285,3 +291,19 @@ func update(dt: float, override: Variant = null) -> void:
 	var dusty := clampf(sim.offroad * 1.5 + sim.slip * 0.4, 0.0, 1.0) * clampf(sim.v / 6.0, 0.0, 1.0)
 	dust.amount_ratio = dusty
 	dust.global_position = xf * Vector3(0, 0.4, 1.0)
+
+
+## يلبّس التريلة زينتها: look فارغ = زينة اللاعب من الكراج
+func dress(look: Dictionary = {}) -> void:
+	extra_deco = Custom.dress(tractor, trailer, trailer_kind, look)
+	_apply_deco_mat()
+	var lamps: Dictionary = Custom.part("lamps", str(look.get("lamps", Custom.data().equip.lamps)))
+	var lc: Array = lamps.col
+	deco_color = Color(lc[0], lc[1], lc[2])
+	deco_pattern = 4 if lamps.get("rainbow", false) else (int(Custom.eq("led").pattern) if look.is_empty() else 3)
+	if look.is_empty() and tractor.has("glb_node"):
+		var pid := str(Custom.data().equip.paint)
+		if pid != "red":
+			var pp := Custom.part("paint", pid)
+			var c: Array = pp.col
+			Custom.repaint(tractor.glb_node, Color(c[0], c[1], c[2]), float(pp.get("metal", 0.3)))

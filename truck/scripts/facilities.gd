@@ -9,6 +9,7 @@ var root: Node3D
 var people: Array = []        # [{p (dict), state, t, ...}]
 var police_cars: Array = []
 var lamp_posts: Array = []    # مواقع الأضواء (للإضاءة الحقيقية بالليل)
+var city := "الحلة"
 var items: Array = []         # كل منشأة: dict
 
 
@@ -126,6 +127,10 @@ func _tree(s: float, d: float) -> void:
 ## مخرج + تسجيل منطقة مستوية حتى الأرض والمنشأة على نفس المستوى
 func _ramp(id: String, kind: String, s_a: float, s_b: float, gap: float, t_in := 140.0, t_out := 140.0, rejoin := true, side := false) -> Dictionary:
 	var r := road.add_ramp(id, kind, s_a, s_b, gap, t_in, t_out, rejoin, side)
+	if not side:
+		# لوحات العد التنازلي للمخرج 300 / 200 / 100 متر (مثل الطرق الحقيقية)
+		for k in [[300.0, "brake300"], [200.0, "brake200"], [100.0, "brake100"]]:
+			_prop(k[1], s_a - k[0], Road.edge_right() + Road.SHOULDER + 1.2, PI, 1.0)
 	var extra := 60.0 if kind != "depot_in" and kind != "depot_out" else 70.0
 	var sa := s_a - (140.0 if side else 0.0)
 	var sb := s_b + (150.0 if not rejoin else 0.0)
@@ -239,7 +244,7 @@ func rest_stop(id: String, s_a: float) -> Dictionary:
 		n.add_child(tr.root)
 		_place(n, mid - 60.0 + i * 40.0, dr + 18.0, 0.45)
 	# سيارات الزبائن واقفة بالساحة (تصاميمك)
-	var lot := ["explorer", "monster", "buggy", "pickup", "suv", "stuta", "sedan"]
+	var lot := ["explorer", "muscle", "buggy", "pickup", "suv", "stuta", "classic"]
 	for i in lot.size():
 		var c := Models.car(lot[i], Color.WHITE)
 		_place(c.root, mid - 27.0 + i * 8.5, dr + 40.0, PI * 0.5 if i % 2 == 0 else -PI * 0.5)
@@ -249,6 +254,13 @@ func rest_stop(id: String, s_a: float) -> Dictionary:
 	var wall := Models.mat(Color(0.86, 0.78, 0.62), 0, 0.85)
 	Models.box(rest, Vector3(30.0, 5.5, 12.0), Vector3(0, 2.75, 0), wall)
 	Models.box(rest, Vector3(30.4, 0.6, 12.4), Vector3(0, 5.8, 0), Models.mat(Color(0.55, 0.32, 0.18), 0, 0.8))
+	# مبردات (سبلت) على حيطان المطعم مثل كل مطاعم الطريق بالعراق
+	for k in [[Vector3(10.0, 1.6, 6.15), 0.0], [Vector3(-9.0, 1.6, 6.15), 0.0], [Vector3(15.15, 2.2, 0.0), PI / 2]]:
+		var ac := Models.prop("ac_unit_group" if k[1] == 0.0 else "ac_unit_on_wall")
+		if ac:
+			ac.position = k[0]
+			ac.rotation.y = k[1]
+			rest.add_child(ac)
 	for i in 7:
 		var x := -12.0 + i * 4.0
 		Models.box(rest, Vector3(2.4, 3.0, 0.06), Vector3(x, 2.0, -6.02), Models.glass())
@@ -265,6 +277,8 @@ func rest_stop(id: String, s_a: float) -> Dictionary:
 	Models.sphere(mos, 2.6, Vector3(0, 4.0, 0), Models.mat(Color(0.2, 0.55, 0.6), 0.4, 0.4), 14)
 	Models.cyl(mos, 0.5, 9.0, Vector3(3.2, 4.5, 3.2), Models.mat(Color(0.92, 0.9, 0.86), 0, 0.8), Vector3.ZERO, 10)
 	# جايخانة: سماور وتخوت وسواقين قاعدين
+	_prop("stall", mid - 34.0, dr + 38.0, PI, 1.0)
+	_prop("stall", mid - 40.0, dr + 38.0, PI, 1.0)
 	var chai := Node3D.new()
 	_place(chai, mid - 22.0, dr + 40.0)
 	Models.box(chai, Vector3(6.0, 0.08, 4.0), Vector3(0, 3.0, 0), Models.mat(Color(0.75, 0.2, 0.15), 0, 0.8))
@@ -409,6 +423,32 @@ func depot(id: String, s_a: float, name: String, start := false) -> Dictionary:
 	var y0 := yard_s - 90.0
 	var y1 := yard_s + 110.0
 	_paved(y0, y1, dr - 12.0, dr + 46.0, Color(0.24, 0.24, 0.25))
+	if name.find("ميناء") >= 0:
+		# الميناء: صفوف حاويات مكدسة جنب الساحة
+		var stacks := ["cont40x2", "cont40x4", "cont20x3", "cont40x2"]
+		for blk in [[y0 - 75.0, y0 - 12.0], [y1 + 12.0, y1 + 80.0]]:
+			_paved(blk[0], blk[1], dr - 12.0, dr + 46.0, Color(0.3, 0.3, 0.31), 0.04, false)
+			var k := 0
+			var ss: float = blk[0] + 8.0
+			while ss < blk[1] - 6.0:
+				for dd in [dr - 2.0, dr + 12.0, dr + 26.0, dr + 40.0]:
+					_prop(stacks[k % stacks.size()], ss, dd, PI / 2, 1.0)
+					k += 1
+				ss += 14.0
+		# رصيف الميناء والماي وسفينة حاويات راسية
+		var qd: float = dr + 70.0
+		wb.add_pad(y0 - 220.0, y1 + 220.0, qd - 10.0, qd + 260.0)
+		_paved(y0 - 90.0, y1 + 90.0, dr + 46.0, qd, Color(0.5, 0.5, 0.48), 0.05, false)
+		var water := Node3D.new()
+		_place(water, yard_s + 10.0, qd + 120.0, 0.0, 0.08)
+		var wm := Models.mat(Color(0.06, 0.2, 0.26), 0.0, 0.08)
+		Models.box(water, Vector3(240.0, 0.05, 520.0), Vector3.ZERO, wm)
+		var ship := Models.prop("container_ship")
+		if ship:
+			var sab := Models._aabb(ship, Transform3D.IDENTITY)
+			var sl := maxf(sab.size.x, sab.size.z)
+			ship.scale = Vector3.ONE * (150.0 / maxf(sl, 0.01))
+			_place(ship, yard_s + 10.0, qd + 32.0, 0.0 if sab.size.z >= sab.size.x else PI / 2, -2.0)
 	# المخزن: بناية طويلة بأبواب تحميل مرقمة فوق كل باب لمبة (حمرة مشغول / خضرة جاهز)
 	var wh := Node3D.new()
 	_place(wh, yard_s + 10.0, dr + 40.0, -PI / 2)
@@ -488,11 +528,80 @@ func depot(id: String, s_a: float, name: String, start := false) -> Dictionary:
 		_lamp(s, dr - 8.0)
 		_lamp(s, dr + 30.0)
 	if not start:
-		wb.sign(s_a - 1200.0, Road.edge_right() + 4.0, [["الحلة", 140], ["مخازن الحلة ← 1 كم", 90]], Color(0.05, 0.38, 0.2), 5.0, 2.6)
-		wb.sign(s_a + 40.0, Road.edge_right() + 4.0, [["⬈ مخرج المخازن", 110], ["الحلة – منطقة صناعية", 80]], Color(0.05, 0.38, 0.2), 5.4, 2.6)
+		wb.sign(s_a - 1200.0, Road.edge_right() + 4.0, [[city, 140], ["مخازن " + city + " ← 1 كم", 90]], Color(0.05, 0.38, 0.2), 5.0, 2.6)
+		wb.sign(s_a + 40.0, Road.edge_right() + 4.0, [["⬈ مخرج المخازن", 110], [city + " – منطقة صناعية", 80]], Color(0.05, 0.38, 0.2), 5.4, 2.6)
 	_end()
 	items.append(f)
 	return f
+
+
+# ================================================================== مناظر جنب الطريق (تصاميم حقيقية)
+## محطة وقود مهجورة بالبادية، شغل طرق بحفارة، مخازن قديمة قرب المدينة
+func scenery(biome: String, s_fuel_old: float, s_works: Array, s_city: float) -> void:
+	_begin()
+	if biome in ["desert", "center", "south"]:
+		_prop("abandoned_fuel_station", s_fuel_old, Road.edge_right() + 48.0, -PI / 2, 1.0)
+		wb.add_pad(s_fuel_old - 30.0, s_fuel_old + 30.0, Road.edge_right() + 25.0, Road.edge_right() + 75.0)
+	for sw in s_works:
+		# شغل طريق: حفارة وراء الكتف، أقماع وبراميل
+		_prop("excavator", sw, Road.edge_right() + 14.0, PI * 0.35, 1.0)
+		for i in 8:
+			var cone := Node3D.new()
+			Models.cyl(cone, 0.16, 0.7, Vector3(0, 0.35, 0), Models.mat(Color(1, 0.4, 0.05), 0, 0.6), Vector3.ZERO, 8, 0.02)
+			Models.box(cone, Vector3(0.4, 0.04, 0.4), Vector3(0, 0.02, 0), Models.mat(Color(0.1, 0.1, 0.1)))
+			_place(cone, sw - 28.0 + i * 8.0, Road.edge_right() + Road.SHOULDER - 0.6, 0.0, 0.0)
+		_prop("barrel_03", sw + 12.0, Road.edge_right() + 9.0, 0.0, 1.0)
+		for i in 3:
+			_prop("sawhorse", sw - 10.0 + i * 9.0, Road.edge_right() + Road.SHOULDER + 1.6, 0.0, 1.0)
+		wb.sign(sw - 220.0, Road.edge_right() + 4.0, [["⚠ أعمال طرق", 120], ["خفف السرعة", 90]], Color(0.85, 0.45, 0.05), 4.6, 2.2)
+	_prop("abandoned_warehouse", s_city, Road.edge_right() + 95.0, -PI / 2, 1.0)
+	# بالمدينة: عمارات سكنية ولوحات إعلانات
+	for k in 5:
+		_prop("apartment", 500.0 + k * 210.0, (Road.edge_right() + 110.0 + (k % 2) * 40.0) * (1.0 if k % 3 != 1 else -1.0), -PI / 2 if k % 3 != 1 else PI / 2, 1.0)
+	for k in 3:
+		var bs: float = [1300.0, 7900.0, s_city - 300.0][k]
+		var bb := _prop("billboard", bs, Road.edge_right() + 26.0, -PI / 2, 1.0)
+		if bb:
+			_ad(bb, k)
+	if biome in ["desert", "south"]:
+		# بقايا قاطرة محروكة بالبادية
+		_prop("burnt_cab", s_fuel_old + 2300.0, -(Road.edge_right() + 45.0), 0.8, 1.0)
+	# سيارة قديمة متروكة جنب الطريق
+	var wr := _prop("wreck_e30", s_fuel_old - 1700.0, Road.edge_right() + 22.0, 2.2, 1.0)
+	if wr:
+		var wab := Models._aabb(wr, Transform3D.IDENTITY)
+		wr.scale = Vector3.ONE * (4.3 / maxf(maxf(wab.size.x, wab.size.z), 0.01))
+	_end()
+
+
+const ADS := ["ad_ibra", "ad_tea", "ad_garage"]
+
+
+## إعلان على اللوحة (صورة جاهزة) — يتحط على وجه اللوحة باتجاه الطريق
+func _ad(bb: Node3D, i: int) -> void:
+	var ab := Models._aabb(bb, Transform3D.IDENTITY)
+	var tex: Texture2D = load("res://truck/murals/%s.jpg" % ADS[i % ADS.size()]) if ResourceLoader.exists("res://truck/murals/%s.jpg" % ADS[i % ADS.size()]) else null
+	if tex == null:
+		return
+	var q := MeshInstance3D.new()
+	var qm := QuadMesh.new()
+	var w := maxf(ab.size.x, ab.size.z) * 0.92
+	qm.size = Vector2(w, w * 0.36)
+	q.mesh = qm
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = tex
+	m.emission_enabled = true
+	m.emission_texture = tex
+	m.emission_energy_multiplier = 0.25
+	q.material_override = m
+	q.set_meta("ad", true)
+	bb.add_child(q)
+	q.position = Vector3(ab.position.x + ab.size.x * 0.5, ab.position.y + ab.size.y - w * 0.36 * 0.5 - 0.35, ab.position.z + ab.size.z * 0.5)
+	if ab.size.x >= ab.size.z:
+		q.position.z = ab.position.z + ab.size.z + 0.03
+	else:
+		q.rotation.y = PI / 2
+		q.position.x = ab.position.x + ab.size.x + 0.03
 
 
 # ================================================================== تحديث الحركة

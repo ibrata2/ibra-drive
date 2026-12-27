@@ -3,7 +3,7 @@ extends Node
 ## الحالة العامة: الحفظ، الإعدادات، الأزرار، الخط العربي
 ## برمجة وتطوير ابراهيم الخزرجي — https://ibraprogram.netlify.app/
 
-const VERSION := "0.2.2"
+const VERSION := "0.3.0"
 const SAVE_PATH := "user://save_%d.json"
 const SAVE_PATH_EMB := "user://truck_save_%d.json"
 const SITE := "https://ibraprogram.netlify.app/"
@@ -112,6 +112,7 @@ func defaults() -> Dictionary:
 		"deliveries": 0,
 		"wins": 0,
 		"truck_color": [0.62, 0.08, 0.06],
+		"chapter": 0,
 		"driver_name": "",
 		"settings": {
 			"steer_mode": STEER_AUTO,

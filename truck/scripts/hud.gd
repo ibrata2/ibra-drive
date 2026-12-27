@@ -230,7 +230,7 @@ func _draw() -> void:
 
 func _draw_map(sc: float) -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), Color(0.02, 0.03, 0.05, 0.88))
-	_txt("خريطة الرحلة: بغداد ← الحلة", Vector2(0, 70 * sc), int(34 * sc), AMBER, HORIZONTAL_ALIGNMENT_CENTER, size.x, TGame.font_black)
+	_txt("خريطة الرحلة: " + str(TGame.trip.get("from", "بغداد")) + " ← " + str(TGame.trip.get("to", "الحلة")), Vector2(0, 70 * sc), int(34 * sc), AMBER, HORIZONTAL_ALIGNMENT_CENTER, size.x, TGame.font_black)
 	# رسم الطريق الحقيقي من فوق
 	var pts := PackedVector2Array()
 	var mn := Vector2(INF, INF)

@@ -60,6 +60,8 @@ var shot_path := ""
 var shot_time := 6.0
 var paused := false
 var hit_cd := 0.0
+var honk_cd := 0.0
+var drafting := false
 var last_brake := false
 var busy_facility := ""
 var deco_patterns := [0, 1, 2, 3, 4]
@@ -122,15 +124,20 @@ func _build_world() -> void:
 	road = Road.new()
 	var feats := [[-150.0, 450.0], [S_FUEL1, S_FUEL1 + 520.0], [S_CP - 300.0, S_CP + 80.0], [S_REST, S_REST + 620.0],
 		[S_FUEL2, S_FUEL2 + 520.0], [S_DEPOT - 100.0, S_DEPOT + 700.0]]
-	road.build(ROUTE_LEN, 2027, feats)
+	var biome: String = trip.get("biome", "center")
+	Road.far_hills = {"north": 22.0, "mountain": 70.0}.get(biome, 0.0)
+	road.build(ROUTE_LEN, int(trip.get("seed", 2027)), feats)
 	wb = WorldBuilder.new(road, self)
+	wb.biome = biome
 	fac = Facilities.new(road, wb)
-	depot_start = fac.depot("dep_a", 0.0, "مخازن أساطير الطرق – بغداد", true)
+	fac.city = trip.get("to", "الحلة")
+	depot_start = fac.depot("dep_a", 0.0, ("ميناء أم قصر – البصرة" if trip.get("from_id", "") == "basra" else "مخازن أساطير الطرق – " + str(trip.get("from", "بغداد"))), true)
 	fuel_stations.append(fac.fuel_station("fuel_1", S_FUEL1, "محطة وقود الرافدين"))
 	checkpoint = fac.checkpoint(S_CP)
 	rest = fac.rest_stop("rest_1", S_REST)
 	fuel_stations.append(fac.fuel_station("fuel_2", S_FUEL2, "محطة وقود بابل"))
-	depot_end = fac.depot("dep_b", S_DEPOT, "علوة ومخازن الحلة", false)
+	depot_end = fac.depot("dep_b", S_DEPOT, ("ميناء أم قصر – البصرة" if trip.get("to_id", "") == "basra" else "علوة ومخازن " + str(trip.get("to", "الحلة"))), false)
+	fac.scenery(biome, 5200.0, [4500.0, 12600.0] if int(trip.get("seed", 0)) % 2 == 0 else [10200.0], S_DEPOT - 900.0)
 	wb.build_all()
 	# لوحات المسافات وعلامات الكيلومترات
 	for km in range(1, int(ROUTE_LEN / 1000.0) + 1):
@@ -148,7 +155,7 @@ func _build_world() -> void:
 		wb.root.add_child(post)
 	for s in [1800.0, 5200.0, 9800.0, 12800.0]:
 		var left := int((S_DEPOT - s) / 1000.0)
-		wb.sign(s, Road.edge_right() + 4.0, [["الحلة  " + str(left) + " كم", 120], ["HILLA  " + str(left) + " km", 90]], Color(0.05, 0.38, 0.2), 5.2, 2.6)
+		wb.sign(s, Road.edge_right() + 4.0, [[str(trip.get("to", "الحلة")) + "  " + str(left) + " كم", 120], [str(trip.get("to_latin", "HILLA")) + "  " + str(left) + " km", 90]], Color(0.05, 0.38, 0.2), 5.2, 2.6)
 	traffic = Traffic.new(road, self)
 	traffic.checkpoint_s = S_CP
 	for f in fac.items:
@@ -156,7 +163,7 @@ func _build_world() -> void:
 
 
 func _near_feature(s: float, m: float) -> bool:
-	for f in [0.0, S_FUEL1 + 260.0, S_CP, S_REST + 310.0, S_FUEL2 + 260.0, S_DEPOT]:
+	for f in [0.0, S_FUEL1 + 260.0, S_CP, S_REST + 310.0, S_FUEL2 + 260.0, S_DEPOT, 5200.0, 4500.0, 12600.0, 10200.0]:
 		if absf(s - f) < m + 300.0:
 			return true
 	return false
@@ -166,17 +173,33 @@ func _spawn() -> void:
 	var cargo: Dictionary = Contracts.CARGO.get(trip.get("cargo", "dates"), Contracts.CARGO.dates)
 	player = _make_sim(cargo, 1.0)
 	var paint := Color(TGame.data.truck_color[0], TGame.data.truck_color[1], TGame.data.truck_color[2])
-	pv = TruckVisual.new(player, road, self, paint, cargo.trailer, cargo.get("load", ""), 0)
+	Custom.apply_sim(player)
+	pv = TruckVisual.new(player, road, self, Custom.paint_color(), cargo.trailer, cargo.get("load", ""), int(Custom.eq("tractor").style))
+	pv.dress()
 	player.on_hit = _on_player_hit
 	trucks.append(player)
 	cab = Cab.new(pv.tractor.body)
+	Custom.dress_cab(cab)
 	if race:
 		var rd: Dictionary = Contracts.RIVALS.get(trip.rival, Contracts.RIVALS.values()[0])
 		rival = _make_sim(cargo, 1.0)
 		rival.mode = TGame.STEER_AUTO
 		ai = RivalAI.new(rival, rd.persona)
 		rv = TruckVisual.new(rival, road, self, rd.color, cargo.trailer, cargo.get("load", ""), 1)
+		rv.dress(Custom.RIVAL_LOOKS.get(rd.persona, Custom.RIVAL_LOOKS.calm))
+		# كل فصل المنافسين تريلاتهم أقوى
+		var rb: float = float(trip.get("rival_boost", 0.0))
+		if rb > 0.0:
+			ai.persona = ai.persona.duplicate()
+			ai.persona.top = minf(float(ai.persona.top) * (1.0 + rb * 0.45), 140.0)
+			rival.top_kmh = ai.persona.top
+			rival.torque_nm *= 1.0 + rb
+			rival.power_kw *= 1.0 + rb
 		trucks.append(rival)
+		player.pref_ramp_lane = 1
+		rival.pref_ramp_lane = 0
+		player.other = rival
+		rival.other = player
 	traffic.spawn_all(400.0)
 
 
@@ -281,7 +304,7 @@ func _build_ui() -> void:
 		{"s": S_CP, "kind": "checkpoint", "label": "سيطرة"},
 		{"s": S_REST + 310.0, "kind": "rest", "label": "استراحة"},
 		{"s": S_FUEL2 + 260.0, "kind": "fuel", "label": "وقود"},
-		{"s": S_DEPOT + 460.0, "kind": "depot", "label": "مخزن الحلة"},
+		{"s": S_DEPOT + 460.0, "kind": "depot", "label": ("ميناء أم قصر" if trip.get("to_id", "") == "basra" else "مخزن " + str(trip.get("to", "الحلة")))},
 	]
 	hud.time_left = float(trip.get("time_limit", -1.0))
 	touch = TouchControls.new()
@@ -404,8 +427,6 @@ func _apply_time() -> void:
 	if rv:
 		rv.lights_on = lights
 		rv.deco_on = night > 0.4
-		rv.deco_pattern = 3
-		rv.deco_color = Color(1.0, 0.25, 0.15)
 	if night > 0.4:
 		pv.deco_on = true
 
@@ -482,21 +503,22 @@ func _handle_actions() -> void:
 	if Input.is_action_just_pressed(TGame.act("lights")):
 		pv.lights_on = not pv.lights_on
 	if Input.is_action_just_pressed(TGame.act("deco")):
-		deco_i = (deco_i + 1) % 6
-		pv.deco_on = deco_i > 0
-		pv.deco_pattern = [0, 1, 2, 3, 4, 0][deco_i]
-		pv.deco_color = [Color(0.2, 0.65, 1.0), Color(0.2, 0.65, 1.0), Color(1.0, 0.3, 0.6), Color(0.3, 1.0, 0.5), Color.WHITE, Color(1.0, 0.75, 0.2)][deco_i]
-		hud.say("الإضاءة الاستعراضية: " + ["طافية", "متسلسل", "نبضات", "أمواج", "قوس قزح", "ثابت ذهبي"][deco_i], 1.2)
+		pv.deco_on = not pv.deco_on
+		hud.say("الإضاءة الاستعراضية: " + ("شغّالة" if pv.deco_on else "طافية"), 1.2)
 	if Input.is_action_just_pressed(TGame.act("steer_mode")):
 		player.mode = (player.mode + 1) % 3
 		TGame.data.settings.steer_mode = player.mode
 		hud.say("وضع القيادة: " + TGame.STEER_NAMES[player.mode], 1.6)
 	if Input.is_action_just_pressed(TGame.act("map")):
 		hud.map_open = not hud.map_open
-	if Input.is_action_just_pressed(TGame.act("horn")):
+	honk_cd -= get_process_delta_time()
+	if Input.is_action_pressed(TGame.act("horn")) and honk_cd <= 0.0:
 		traffic.honk_from(player)
+		honk_cd = 0.35
 	audio.horn = Input.is_action_pressed(TGame.act("horn"))
-	if Input.is_action_just_pressed(TGame.act("horn_song")):
+	if Input.is_action_just_pressed(TGame.act("horn_song")) and not Custom.has_song():
+		hud.say("هورن الأغنية تشتريه من الكراج ← الهورن", 2.0)
+	elif Input.is_action_just_pressed(TGame.act("horn_song")):
 		if audio.play_song():
 			traffic.honk_from(player)
 			hud.say("🎺 هورن الأغنية!", 1.2)
@@ -651,9 +673,21 @@ func _physics_process(dt: float) -> void:
 					rival.ramp_armed = depot_end.ramp.id
 				var was_ramp: String = rival.ramp.get("id", "")
 				ai.update(dt, player, traffic, S_CP, trucks)
+				# السحب الهوائي (مثل اللعبة الأصلية): ورا المنافس بنفس المسار تنسحب وتشحن التعزيز
+				var gap_r: float = rival.rect_s_min() - player.rect_s_max()
+				var in_draft: bool = player.ramp.is_empty() and rival.ramp.is_empty() and absf(rival.d - player.d) < 1.6 and gap_r > 2.0 and gap_r < 38.0
+				player.draft = move_toward(player.draft, 1.0 if in_draft else 0.0, dt * 1.5)
+				if in_draft and not drafting:
+					hud.say("💨 سحب هوائي ورا المنافس! التعزيز ينشحن", 1.4)
+				drafting = in_draft
+				var gap_p: float = player.rect_s_min() - rival.rect_s_max()
+				rival.draft = move_toward(rival.draft, 1.0 if (absf(rival.d - player.d) < 1.6 and gap_p > 2.0 and gap_p < 38.0) else 0.0, dt * 1.5)
 				if ai.honk:
 					traffic.honk_from(rival)
 					audio.rival_honk(rival.s - player.s)
+				# المنافس ما يسد عليك: إذا إنت بنفس مساره بالمحطة يتحول للمكان الثاني
+				if not rival.ramp.is_empty() and rival.ramp.get("id", "") == player.ramp.get("id", "-") and rival.ramp_lane == player.ramp_lane and absf(rival.s - player.s) < 60.0 and rival.ramp.id != depot_end.ramp.id:
+					rival.ramp_lane = 1 - player.ramp_lane
 				var now_ramp: String = rival.ramp.get("id", "")
 				if now_ramp != was_ramp and now_ramp != "":
 					var why: String = {"fuel": "يعبّي بانزين", "rest": "يستريح وياكل"}.get(rival.ramp.kind, "")
@@ -1014,6 +1048,16 @@ func _finish_trip() -> void:
 	TGame.data.deliveries = int(TGame.data.deliveries) + 1
 	if won:
 		TGame.data.wins = int(TGame.data.wins) + 1
+	var ch_txt := ""
+	if trip.has("chapter"):
+		var ci: int = int(trip.chapter)
+		if won and ci == int(TGame.data.get("chapter", 0)):
+			TGame.data.chapter = ci + 1
+			ch_txt = "\n\n" + str(Contracts.CHAPTERS[ci].outro)
+			if ci + 1 < Contracts.CHAPTERS.size():
+				ch_txt += "\n\n🔓 انفتح: " + str(Contracts.CHAPTERS[ci + 1].title) + "  (" + Contracts.route_name(Contracts.CHAPTERS[ci + 1].from, Contracts.CHAPTERS[ci + 1].to) + ")"
+		elif not won:
+			ch_txt = "\n\nلازم تعبر المنافس حتى تكمل القصة. طوّر تريلتك بالكراج وارجع حاول!"
 	TGame.save_game()
 	var m := int(elapsed) / 60
 	var body := "الوقت: %d:%02d\nسلامة الحمولة: %d%%\nالأجر: %s\n" % [m, int(elapsed) % 60, int(cond * 100), TGame.money_str(pay)]
@@ -1023,9 +1067,10 @@ func _finish_trip() -> void:
 		body += ("فزت على المنافس! الجائزة: " + TGame.money_str(race_bonus) if won else "المنافس وصل قبلك") + "\n"
 	if fines > 0:
 		body += "الغرامات: -" + TGame.money_str(fines) + "\n"
-	body += "المجموع: " + TGame.money_str(total) + "\nرصيدك: " + TGame.money_str(int(TGame.data.money))
+	body += "المجموع: " + TGame.money_str(total) + "\nرصيدك: " + TGame.money_str(int(TGame.data.money)) + ch_txt
 	hud.show_panel("تم التسليم ✓" if not race else ("فزت! 🏆" if won else "تم التسليم"), body, [
 		["رحلة جديدة", func(): get_parent().call("goto_contracts"), Color(0.05, 0.45, 0.25)],
+		["الكراج", func(): get_parent().call("goto_garage"), Color(0.45, 0.25, 0.05)],
 		["القائمة الرئيسية", func(): get_parent().call("goto_menu")],
 	])
 	if test_mode:
@@ -1346,11 +1391,13 @@ func _run_tests() -> void:
 		test_in.gas = 0.6 if player.v < 12.0 else 0.0
 		if not player.ramp.is_empty():
 			break
-	await _wait(1.0)
-	var d0 := player.d
-	player.request_lane(1)
-	await _wait(1.5)
-	_check("ramp_has_two_lanes", player.ramp_lane == 1 and player.d - d0 > 3.5, "dd=%.1f" % (player.d - d0))
+	await _wait(4.0)
+	var d0 := player.d - road.ramp_d(player.ramp, player.s)
+	var start_lane := player.ramp_lane
+	player.request_lane(-1 if start_lane == 1 else 1)
+	await _wait(2.5)
+	var d1 := player.d - road.ramp_d(player.ramp, player.s) if not player.ramp.is_empty() else 0.0
+	_check("ramp_has_two_lanes", player.ramp_lane != start_lane and not player.ramp.is_empty() and absf(d1 - d0) > 3.2, "dd=%.1f lane=%d" % [d1 - d0, player.ramp_lane])
 	# 12) الحفظ والاسترجاع
 	TGame.data.money = 777777
 	TGame.save_game()

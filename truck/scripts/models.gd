@@ -112,20 +112,46 @@ static func prop(name: String) -> Node3D:
 	return ps.instantiate() if ps else null
 
 
+static var _pmesh := {}
+
+
+## كل أجزاء الموديل بمجسم واحد (حتى المتعدد الأجزاء مثل الشجرة) للرسم الجماعي
 static func prop_mesh(name: String) -> Mesh:
+	if _pmesh.has(name):
+		return _pmesh[name]
 	var n := prop(name)
 	if n == null:
 		return null
-	var stack: Array = [n]
+	var out := ArrayMesh.new()
+	var stack: Array = [[n, Transform3D.IDENTITY]]
 	while not stack.is_empty():
-		var c: Node = stack.pop_back()
+		var it: Array = stack.pop_back()
+		var c: Node = it[0]
+		var xf: Transform3D = it[1]
+		if c is Node3D:
+			xf = xf * (c as Node3D).transform if c != n else Transform3D.IDENTITY
 		if c is MeshInstance3D and (c as MeshInstance3D).mesh:
 			var m: Mesh = (c as MeshInstance3D).mesh
-			n.free()
-			return m
-		stack.append_array(c.get_children())
+			for i in m.get_surface_count():
+				var arr := m.surface_get_arrays(i)
+				var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+				for k in v.size():
+					v[k] = xf * v[k]
+				arr[Mesh.ARRAY_VERTEX] = v
+				if arr[Mesh.ARRAY_NORMAL] != null:
+					var nn: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+					for k in nn.size():
+						nn[k] = (xf.basis * nn[k]).normalized()
+					arr[Mesh.ARRAY_NORMAL] = nn
+				arr[Mesh.ARRAY_TANGENT] = null
+				out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+				var mt := (c as MeshInstance3D).get_surface_override_material(i)
+				out.surface_set_material(out.get_surface_count() - 1, mt if mt else m.surface_get_material(i))
+		for ch in c.get_children():
+			stack.append([ch, xf])
 	n.free()
-	return null
+	_pmesh[name] = out if out.get_surface_count() > 0 else null
+	return _pmesh[name]
 
 
 static func try_glb(file: String) -> Node3D:
@@ -143,6 +169,7 @@ static func try_glb(file: String) -> Node3D:
 ## إعدادات تركيب تصاميم GLB (الاتجاه والطول الحقيقي ومكان الواجهة)
 const GLB_FIT := {
 	"T01.glb": {"flip": true, "len": 6.9, "front": -5.75},
+	"T05.glb": {"flip": true, "len": 6.6, "front": -5.7, "zones": true},
 }
 
 
@@ -185,9 +212,14 @@ static func wheel(r: float, w: float, dual := false) -> Node3D:
 	root.add_child(spin)
 	var g := try_glb("wheel_01.glb")
 	if g:
-		var f := fit_glb(g, r * 2.0, -r)
-		f.position.y = -r
-		spin.add_child(f)
+		# عجلة التريلة الحقيقية (تصميمك): محورها على X
+		var offs := [0.0] if not dual else [-w * 0.55, w * 0.55]
+		for o in offs:
+			var gi := g if o == offs[0] else try_glb("wheel_01.glb")
+			gi.rotation.y = PI / 2
+			var f := fit_glb(gi, r * 2.0, -r)
+			f.position = Vector3(o, -r, 0)
+			spin.add_child(f)
 		return root
 	var tire := mat(Color(0.07, 0.07, 0.075), 0.0, 0.92)
 	var rim := chrome()
@@ -215,6 +247,8 @@ static func tractor(paint: Color, style := 0) -> Dictionary:
 	var res := {"root": root, "body": body, "wheels": [], "front_wheels": [], "lights": [], "deco": [], "brake": [], "blink_l": [], "blink_r": [], "exhaust": Vector3(1.05, 3.7, -2.9)}
 	# تصاميم المطور (GLB): T01 قاطرة الرافدين للاعب، والباقي لما توصل
 	var files: Array = [["T01.glb", "head_03_old.glb"], ["head_01_legend.glb", "T02.glb"], ["head_05_king.glb", "T03.glb"]][clampi(style, 0, 2)]
+	if style == 5:
+		files = ["T05.glb"]
 	var g: Node3D = null
 	var gfile := ""
 	for f in files:
@@ -231,6 +265,8 @@ static func tractor(paint: Color, style := 0) -> Dictionary:
 		body.add_child(fitted)
 		res.glb = true
 		res.glb_node = fitted
+		if cfg.get("zones", false):
+			paint_zones(fitted, paint)
 	else:
 		# الشاصي
 		box(body, Vector3(0.9, 0.3, 6.6), Vector3(0, 0.95, -1.9), frame_m)
@@ -340,7 +376,18 @@ static func trailer(kind: String, cargo: String = "") -> Dictionary:
 		box(legs, Vector3(0.3, 0.05, 0.3), Vector3(sx, -0.95, 0), frame_m)
 	res.legs = legs
 	if g:
-		body.add_child(fit_glb(g, L, 0.0))
+		var tf := fit_glb(g, L, 0.0, kind == "box")
+		body.add_child(tf)
+		var tab := _aabb(tf, tf.transform)
+		if tab.size.x > 2.62:
+			# العرض القانوني للمقطورة 2.55 متر
+			tf.scale.x = 2.55 / tab.size.x
+			tab = _aabb(tf, tf.transform)
+		res.hw = tab.size.x * 0.5
+		res.top = tab.position.y + tab.size.y
+		res.glb = true
+		# المقطورة بدون تكستشر: نلبسها خامة بيضاء نظيفة
+		_override_all(tf, mat(Color(0.92, 0.92, 0.9), 0.2, 0.45))
 	elif kind == "tanker":
 		var steel := mat(Color(0.8, 0.82, 0.85), 1.0, 0.22)
 		var t := cyl(body, 1.2, L - 1.2, Vector3(0, 2.45, L * 0.5), steel, Vector3(PI / 2, 0, 0), 28)
@@ -446,24 +493,30 @@ const CAR_TYPES := {
 	"buggy": {"len": 3.6, "w": 1.8, "h": 1.6, "v": 1.0},
 	"stuta": {"len": 3.4, "w": 1.4, "h": 1.8, "v": 0.5},
 	"lorry": {"len": 7.2, "w": 2.4, "h": 3.0, "v": 0.75},
+	"ambulance": {"len": 6.0, "w": 2.2, "h": 2.8, "v": 1.15},
+	"classic": {"len": 5.2, "w": 1.95, "h": 1.4, "v": 0.95},
+	"muscle": {"len": 4.9, "w": 1.9, "h": 1.35, "v": 1.1},
 }
 
 
 ## تصاميمك (مكتبة IBRA) لكل نوع سيارة بالشارع • nw = التصميم بدون عجلات فنضيفها
 const CAR_GLB := {
-	"sedan": ["A02", "A03", "A05", "A06", "A04"],
+	"sedan": ["A02", "A03", "A05", "A06", "A04", "classic_coupe", "bmw_e30", "bmw_e36", "bmw_g80", "pack_sedan", "pack_compact", "pack_hatchback", "pack_wagon", "pack_coupe"],
 	"taxi": ["V04", "car_taxi"],
-	"suv": ["A01", "car_suv", "D04"],
-	"pickup": ["D01", "V03"],
+	"suv": ["A01", "car_suv", "D04", "pack_suv", "pack_offroad", "pack_minivan"],
+	"pickup": ["D01", "V03", "pack_pickup"],
 	"kia_bus": ["car_minibus"],
 	"coaster": ["car_minibus"],
 	"kia_cargo": ["V03"],
 	"police": ["D01"],
 	"explorer": ["D06"], "monster": ["D07"], "buggy": ["D02"], "stuta": ["V02"], "lorry": ["car_truck"],
+	"ambulance": ["ambulance"], "classic": ["classic_coupe"], "muscle": ["muscle_car"],
 }
 const CAR_NW := {"D01": [0.42, -1.45, 1.55, 0.86], "D02": [0.4, -1.2, 1.15, 0.8], "D04": [0.44, -1.4, 1.4, 0.86],
 	"D06": [0.55, -2.4, 2.1, 1.0], "D07": [0.85, -1.5, 1.5, 1.1]}
 static var _car_pick := 0
+## التصاميم اللي طولها على العرض: 1 أو -1 حسب جهة الواجهة
+const CAR_SIDE := {"pack_wagon": -PI / 2, "pack_pickup": -PI / 2}
 
 
 ## سيارة بتصميم GLB من مكتبتك؛ إذا ما لكيناه نرجع للمربعات
@@ -476,7 +529,9 @@ static func _car_glb(kind: String, L: float, W: float) -> Dictionary:
 	var g := try_glb("cars/%s.glb" % code)
 	if g == null:
 		return {}
-	var f := fit_glb(g, L, -L * 0.5, true)
+	# بعض التصاميم واجهتها على جنب: ندورها
+	g.rotation.y = PI + float(CAR_SIDE.get(code, 0.0))
+	var f := fit_glb(g, L, -L * 0.5, false)
 	var res := {"node": f, "code": code}
 	if CAR_NW.has(code):
 		var nw: Array = CAR_NW[code]
@@ -503,6 +558,10 @@ static func car(kind: String, col := Color.WHITE) -> Dictionary:
 	if not gl.is_empty():
 		root.add_child(gl.node)
 		res.glb = gl.code
+		if kind == "ambulance":
+			var ra := box(root, Vector3(0.5, 0.12, 0.25), Vector3(-0.3, H + 0.06, -L * 0.3), mat(Color(1, 0.1, 0.1), 0, 0.3, 0.0))
+			var ba := box(root, Vector3(0.5, 0.12, 0.25), Vector3(0.3, H + 0.06, -L * 0.3), mat(Color(0.1, 0.3, 1), 0, 0.3, 0.0))
+			res.siren = [ra, ba]
 		if kind == "police":
 			var blue := mat(Color(0.05, 0.2, 0.65), 0.3, 0.4)
 			for sx in [-1.0, 1.0]:
@@ -579,7 +638,38 @@ static func car(kind: String, col := Color.WHITE) -> Dictionary:
 
 # ================================================================== الشخصيات
 ## شخصية بسيطة بمفاصل (ورك، كتف، ركبة) حتى تتحرك: وقوف، مشي، تأشير، قعدة
+## الشرطي الحقيقي (تصميمك) + شاخصة «قف» بإيده تتحرك
+static func _person_glb(kind: String, file: String, h: float) -> Dictionary:
+	var g := try_glb(file)
+	if g == null:
+		return {}
+	var root := Node3D.new()
+	var holder := Node3D.new()
+	root.add_child(holder)
+	holder.add_child(g)
+	var ab := _aabb(g, g.transform)
+	var sc := h / maxf(ab.size.y, 0.01)
+	g.scale = Vector3.ONE * sc
+	ab = _aabb(g, g.transform)
+	g.position = Vector3(-(ab.position.x + ab.size.x * 0.5), -ab.position.y, -(ab.position.z + ab.size.z * 0.5))
+	var res := {"root": root, "kind": kind, "static": true, "body": holder}
+	if kind == "police":
+		var pad := Node3D.new()
+		pad.position = Vector3(0.28, 1.25, 0.12)
+		root.add_child(pad)
+		cyl(pad, 0.015, 0.45, Vector3(0, -0.2, 0), mat(Color(0.2, 0.2, 0.2)), Vector3.ZERO, 6)
+		var disc := cyl(pad, 0.16, 0.02, Vector3(0, 0.1, 0), mat(Color(0.85, 0.08, 0.06), 0, 0.5, 0.4), Vector3(PI / 2, 0, 0), 16)
+		var lb := label(pad, "قف", Vector3(0, 0.1, 0.015), 48, Color.WHITE, Vector3.ZERO, 0.004)
+		lb.no_depth_test = false
+		res.paddle = pad
+	return res
+
+
 static func person(kind: String) -> Dictionary:
+	if kind == "police":
+		var gp := _person_glb(kind, "people/police_officer.glb", 1.78)
+		if not gp.is_empty():
+			return gp
 	var root := Node3D.new()
 	var skin := mat(Color(0.72, 0.52, 0.38), 0.0, 0.7)
 	var shirt := mat(Color(0.85, 0.85, 0.85))
@@ -648,6 +738,22 @@ static func person(kind: String) -> Dictionary:
 
 ## تحريك الشخصية حسب الحالة
 static func animate_person(p: Dictionary, state: String, t: float) -> void:
+	if p.get("static", false):
+		# الموديل الحقيقي ثابت: الشاخصة ترتفع (قف) أو تتمرجح (اعبر)، والجسم يتنفس شوية
+		var pad: Node3D = p.get("paddle", null)
+		if pad:
+			match state:
+				"stop_sign":
+					pad.position.y = lerpf(pad.position.y, 1.75, 0.15)
+					pad.rotation.z = 0.0
+				"wave_go":
+					pad.position.y = lerpf(pad.position.y, 1.45, 0.15)
+					pad.rotation.z = sin(t * 5.0) * 0.7
+				_:
+					pad.position.y = lerpf(pad.position.y, 1.0, 0.15)
+					pad.rotation.z = 0.25
+		(p.body as Node3D).rotation.y = sin(t * 0.5) * 0.06
+		return
 	var al: Node3D = p.arm_l
 	var ar: Node3D = p.arm_r
 	var ll: Node3D = p.leg_l
@@ -749,3 +855,28 @@ static func _collect(n: Node, xf: Transform3D, keep: Array, groups: Dictionary, 
 			victims.append(mi)
 		elif c is Node3D and not (c is Label3D) and not (c is Light3D) and not (c is GPUParticles3D) and not (c is Camera3D) and not (c is SubViewport):
 			_collect(c, cx, keep, groups, victims)
+
+
+static func _override_all(n: Node, m: Material) -> void:
+	if n is MeshInstance3D:
+		(n as MeshInstance3D).material_override = m
+	for c in n.get_children():
+		_override_all(c, m)
+
+
+const ZoneShader := preload("res://truck/shaders/tractor_zones.gdshader")
+
+
+## قاطرة بدون تكستشر: صبغ للكابينة، شاصي غامق، زجاج للشبابيك
+static func paint_zones(n: Node, paint: Color) -> void:
+	if n is MeshInstance3D and (n as MeshInstance3D).mesh:
+		var mi := n as MeshInstance3D
+		var ab: AABB = mi.mesh.get_aabb()
+		var sm := ShaderMaterial.new()
+		sm.shader = ZoneShader
+		sm.set_shader_parameter("paint", paint)
+		sm.set_shader_parameter("box_min", ab.position)
+		sm.set_shader_parameter("box_size", ab.size)
+		mi.material_override = sm
+	for c in n.get_children():
+		paint_zones(c, paint)

@@ -222,13 +222,24 @@ func _ramp_strip(r: Dictionary) -> void:
 
 
 # ================================================================== الأرض
+## نوع المنطقة حسب المحافظة: center الوسط، south الجنوب (نخيل وأهوار)، desert البادية، north الشمال (تلال خضرة)، mountain كردستان
+var biome := "center"
+const BIOME_ZONES := {
+	"center": ["farm", "grove", "farm", "desert", "grove"],
+	"south": ["grove", "marsh", "grove", "farm", "marsh"],
+	"desert": ["desert", "desert", "farm", "desert", "desert"],
+	"north": ["hills", "farm", "hills", "desert", "hills"],
+	"mountain": ["hills", "hills", "forest", "hills", "forest"],
+}
+
+
 func zone(s: float) -> String:
 	if s < 1600.0:
 		return "city"
 	if s > road.length - 1400.0:
 		return "city"
 	var z := int(floor(s / 900.0)) % 5
-	return ["farm", "grove", "farm", "desert", "grove"][z]
+	return BIOME_ZONES.get(biome, BIOME_ZONES.center)[z]
 
 
 func _zone_color(s: float, d: float) -> Color:
@@ -248,6 +259,11 @@ func _zone_color(s: float, d: float) -> Color:
 			c = Color(0.72, 0.6, 0.42, 0.0).lerp(Color(0.62, 0.5, 0.36, 0.0), n * 0.5 + 0.5)
 		"city":
 			c = Color(0.55, 0.5, 0.42, 0.0)
+		"marsh":
+			var f2 := 0.5 + 0.5 * sin(p.x * 0.02 + p.z * 0.017)
+			c = Color(0.22, 0.36, 0.24, 0.0).lerp(Color(0.18, 0.3, 0.36, 0.0), f2 * 0.8)
+		"hills", "forest":
+			c = Color(0.3, 0.42, 0.18, 0.0).lerp(Color(0.42, 0.46, 0.24, 0.0), n * 0.5 + 0.5)
 	# قرب الطريق تراب وحصى
 	return dirt.lerp(c, smoothstep(18.0, 40.0, ad))
 
@@ -526,6 +542,10 @@ func _props(parent: Node3D, s_a: float, s_b: float) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = int(s_a) * 31 + 5
 	var palms: Array = []
+	var trees: Array = []
+	var apples: Array = []
+	var cliffs: Array = []
+	var adobes: Array = []
 	var houses: Array = []
 	var bushes: Array = []
 	var poles: Array = []
@@ -534,7 +554,7 @@ func _props(parent: Node3D, s_a: float, s_b: float) -> void:
 	while s < s_b:
 		var z := zone(s)
 		for side in [-1.0, 1.0]:
-			var n_palm: float = {"grove": 9, "farm": 3, "desert": 0, "city": 2}[z] * dens
+			var n_palm: float = {"grove": 9, "farm": 3, "desert": 0, "city": 2, "marsh": 5, "hills": 0, "forest": 0}[z] * dens
 			for i in int(n_palm + rng.randf()):
 				var d: float = side * rng.randf_range(32.0, 380.0)
 				var ss := s + rng.randf_range(0.0, 40.0)
@@ -544,7 +564,37 @@ func _props(parent: Node3D, s_a: float, s_b: float) -> void:
 				p.y = ground_y(ss, d) - 0.1
 				var sc := rng.randf_range(0.75, 1.25)
 				palms.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(sc, sc * rng.randf_range(0.85, 1.2), sc)), p))
-			var n_house: float = {"grove": 0.25, "farm": 0.35, "desert": 0.05, "city": 1.6}[z] * dens
+			# بساتين تفاح بمزارع الشمال
+			if z == "farm" and biome in ["north", "mountain"]:
+				for i in int(4.0 * dens + rng.randf()):
+					var da: float = side * rng.randf_range(40.0, 260.0)
+					var sa2 := s + rng.randf_range(0.0, 40.0)
+					if _blocked(sa2, da):
+						continue
+					var pa := road.point(sa2, da)
+					pa.y = ground_y(sa2, da) - 0.05
+					var sca := rng.randf_range(0.8, 1.2)
+					apples.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(sca, sca, sca)), pa))
+			# صخور الجبال (جروف) على جوانب طريق كردستان
+			if biome == "mountain" and z in ["hills", "forest"] and rng.randf() < 0.22:
+				var dc: float = side * rng.randf_range(70.0, 180.0)
+				var sc5 := s + rng.randf_range(0.0, 40.0)
+				if not _blocked(sc5, dc):
+					var pc := road.point(sc5, dc)
+					pc.y = ground_y(sc5, dc) - 2.5
+					var scc := rng.randf_range(0.9, 1.5)
+					cliffs.append(Transform3D(Basis(Vector3.UP, road.heading(sc5) + (PI / 2 if side > 0 else -PI / 2) + rng.randf_range(-0.3, 0.3)).scaled(Vector3(scc * 1.4, scc * rng.randf_range(0.55, 0.8), scc)), pc))
+			var n_tree: float = {"hills": 3, "forest": 7}.get(z, 0.0) * dens
+			for i in int(n_tree + rng.randf()):
+				var dt2: float = side * rng.randf_range(30.0, 360.0)
+				var st2 := s + rng.randf_range(0.0, 40.0)
+				if _blocked(st2, dt2):
+					continue
+				var pt := road.point(st2, dt2)
+				pt.y = ground_y(st2, dt2) - 0.1
+				var sct := rng.randf_range(2.2, 4.0)
+				trees.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(sct, sct, sct)), pt))
+			var n_house: float = {"grove": 0.25, "farm": 0.35, "desert": 0.05, "city": 1.6, "marsh": 0.15, "hills": 0.3, "forest": 0.2}[z] * dens
 			if rng.randf() < n_house:
 				var d2: float = side * rng.randf_range(45.0, 260.0 if z != "city" else 160.0)
 				var ss2 := s + rng.randf_range(0.0, 40.0)
@@ -553,8 +603,12 @@ func _props(parent: Node3D, s_a: float, s_b: float) -> void:
 					p2.y = ground_y(ss2, d2) - 0.05
 					var sc2 := rng.randf_range(0.8, 1.5)
 					var hb := Basis(Vector3.UP, road.heading(ss2) + (0.0 if rng.randf() < 0.7 else PI / 2) + rng.randf_range(-0.1, 0.1))
-					houses.append(Transform3D(hb.scaled(Vector3(sc2, rng.randf_range(0.9, 1.4) if z == "city" else 1.0, sc2)), p2))
-			for i in int(({"grove": 1, "farm": 2, "desert": 4, "city": 1}[z]) * dens + rng.randf()):
+					# بيوت طين بالريف (تصميم حقيقي) وبيوت طابوق بالمدن
+					if z != "city" and biome in ["desert", "south", "center"] and rng.randf() < 0.55:
+						adobes.append(Transform3D(hb, p2))
+					else:
+						houses.append(Transform3D(hb.scaled(Vector3(sc2, rng.randf_range(0.9, 1.4) if z == "city" else 1.0, sc2)), p2))
+			for i in int(({"grove": 1, "farm": 2, "desert": 4, "city": 1, "marsh": 9, "hills": 3, "forest": 2}[z]) * dens + rng.randf()):
 				var d3: float = side * rng.randf_range(19.0, 300.0)
 				var ss3 := s + rng.randf_range(0.0, 40.0)
 				if _blocked(ss3, d3):
@@ -572,7 +626,7 @@ func _props(parent: Node3D, s_a: float, s_b: float) -> void:
 	# صخور (Poly Haven) بالصحراء وجنب الطريق
 	var rocks: Array = []
 	var z0 := zone(s_a)
-	var n_rock: float = {"desert": 14, "farm": 2, "grove": 1, "city": 1}[z0] * dens
+	var n_rock: float = {"desert": 14, "farm": 2, "grove": 1, "city": 1, "marsh": 0, "hills": 8, "forest": 5}[z0] * dens
 	for i in int(n_rock):
 		var side2 := -1.0 if rng.randf() < 0.5 else 1.0
 		var d4: float = side2 * rng.randf_range(20.0, 350.0)
@@ -592,6 +646,22 @@ func _props(parent: Node3D, s_a: float, s_b: float) -> void:
 		if rm2:
 			_mm(parent, rm2, rocks.slice(half), true, 900.0)
 	_mm(parent, palm_mesh(), palms, true)
+	if not cliffs.is_empty():
+		var cm := Models.prop_mesh("cliff")
+		if cm:
+			_mm(parent, cm, cliffs, true, 1300.0)
+	if not apples.is_empty():
+		var am := Models.prop_mesh("apple_tree")
+		if am:
+			_mm(parent, am, apples, true, 900.0)
+	if not adobes.is_empty():
+		var hm := Models.prop_mesh("adobe_house")
+		if hm:
+			_mm(parent, hm, adobes, true, 1100.0)
+	if not trees.is_empty():
+		var tm := Models.prop_mesh("tree_small_02")
+		if tm:
+			_mm(parent, tm, trees, true, 1100.0)
 	_mm(parent, house_mesh(), houses, true)
 	_mm(parent, bush_mesh(), bushes, false, 600.0)
 	_mm(parent, pole_mesh(), poles, false)
