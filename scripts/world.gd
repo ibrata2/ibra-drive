@@ -73,6 +73,7 @@ var lamp_lights: Array = []
 var window_lights: Array = []
 var items: Array = []
 var birds: Array = []
+var dust_base_color := Color.WHITE
 var dust_emitters: Array = []
 var splash: GPUParticles3D
 var rain_fx: GPUParticles3D
@@ -1436,6 +1437,7 @@ func _build_weather_fx() -> void:
 		var gtex := GradientTexture1D.new()
 		gtex.gradient = grad
 		wpm.color_ramp = gtex
+		dust_base_color = dust_col
 		wpm.color = dust_col
 		var q := QuadMesh.new()
 		q.size = Vector2(1.2, 1.2)
@@ -1540,7 +1542,11 @@ func _spawn_car() -> void:
 	audio = AudioScript.new()
 	add_child(audio)
 	if Game.is_mobile():
-		add_child(preload("res://scripts/touch_controls.gd").new())
+		var touch := preload("res://scripts/touch_controls.gd").new()
+		add_child(touch)
+		for button in touch.get_children():
+			if button is TouchScreenButton and button.action in ["accelerate", "brake"]:
+				car.touch_pedals[StringName(button.action)] = button
 		hud.hint.visible = false
 		hud.minimap.call_deferred("set_position", hud.minimap.position + Vector2(0, -270))
 
@@ -1692,6 +1698,10 @@ func _update_tracks_and_dust() -> void:
 	var wheels := car.wheels
 	var spd := car.linear_velocity.length()
 	var dusty: float = biome["dusty"]
+	var wet := clampf(float(wcur["rain"]), 0.0, 1.0)
+	var speed_ratio := smoothstep(1.0, 30.0, spd)
+	var max_slide := 0.0
+	var touching := false
 	var on_asphalt := city_density > 0.0 and on_road(car.global_position.x, car.global_position.z)
 	if on_asphalt:
 		dusty = 0.08
@@ -1703,11 +1713,21 @@ func _update_tracks_and_dust() -> void:
 			var cpos: Vector3 = w["contact"]
 			dp.global_position = cpos + Vector3(0, 0.3, 0)
 			var slipv := absf(float(w["lat_v"]))
+			touching = true
+			var slide := smoothstep(3.5, 10.0, slipv)
+			max_slide = maxf(max_slide, slide)
 			var amt := clampf((spd - 2.0) / 22.0 + slipv * 0.12, 0.0, 1.0) * dusty
 			if not w["front"]:
 				amt *= 1.3
 			else:
 				amt *= 0.5
+			var material := dp.process_material as ParticleProcessMaterial
+			if on_asphalt:
+				material.color = Color(0.83, 0.85, 0.88, 0.65).lerp(Color(0.68, 0.8, 0.91, 0.48), wet)
+				amt = lerpf(slide * 0.8, speed_ratio * 0.65, wet)
+			else:
+				material.color = dust_base_color
+				amt *= 1.0 - wet * 0.9
 			if in_water:
 				amt = 0.0
 			dp.amount_ratio = clampf(amt, 0.0, 1.0)
@@ -1731,6 +1751,9 @@ func _update_tracks_and_dust() -> void:
 		else:
 			dp.amount_ratio = 0.0
 			track_last[i] = Vector3.INF
+	audio.skid = max_slide * (1.0 - wet * 0.65) if on_asphalt and not in_water else 0.0
+	audio.rolling = speed_ratio * (0.45 if on_asphalt else 1.0) if touching else 0.0
+	audio.spray = speed_ratio * (1.0 if in_water else wet) if touching or in_water else 0.0
 	splash.global_position = car.global_position
 	splash.amount_ratio = clampf(spd / 12.0, 0.0, 1.0) if (in_water and car.water_depth < 1.5) else 0.0
 
@@ -2061,6 +2084,11 @@ func _update_daylight(_delta: float) -> void:
 	sky_mat.set_shader_parameter("sun_visible", (1.0 - clouds * 0.9) * smoothstep(-0.05, 0.05, e))
 	sky_mat.set_shader_parameter("moon_visible", (1.0 - day) * (1.0 - clouds))
 	# بالليل نرفع المحيط شوية حتى الأرض < العوائق < السيارة تبقى مقروءة
+	var overcast := clampf(clouds, 0.0, 1.0)
+	env.adjustment_saturation = 1.02 + day * 0.11 + warm * 0.09 - overcast * 0.12
+	env.adjustment_contrast = 1.01 + day * 0.055 - overcast * 0.02
+	env.tonemap_exposure = lerpf(1.14, 1.0, day)
+	env.glow_intensity = lerpf(0.68, 0.42, day) + warm * 0.08
 	env.ambient_light_color = Color(0.16, 0.2, 0.33).lerp(hz.lerp(top, 0.5), day)
 	env.ambient_light_energy = lerpf(0.7, 0.8, day)
 	env.ambient_light_sky_contribution = lerpf(0.2, 0.55, day)
