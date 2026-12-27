@@ -294,6 +294,7 @@ func refresh(_delta: float) -> void:
 	# الحمولة
 	if not w.cargo.is_empty():
 		lbl_cargo.text = "%s — سلامتها %d%%" % [w.cargo["name"], int(round((1.0 - w.damage) * 100.0))]
+		lbl_cargo.text += " • اهتزاز %d%%" % roundi(w.vibration * 100.0)
 		cargo_bar.value = (1.0 - w.damage) * 100.0
 		cargo_bar.visible = true
 	elif w.goal == "rescue":
@@ -550,7 +551,14 @@ func _summary_panel(data: Dictionary, sp: Dictionary) -> void:
 			var story: Dictionary = Story.story_for(sc)
 			if ok and ch + 1 < story["chapters"].size():
 				v.add_child(_btn("الفصل التالي: %s ◀" % story["chapters"][ch + 1]["title"], Color(0.75, 0.45, 0.1), func(): Game.goto("story_play", {"car": sc, "chapter": ch + 1})))
+			elif ok and Story.successor(sc) != "":
+				var next_car := Story.successor(sc)
+				v.add_child(_btn("تابع الحكاية • " + str(Story.story_for(next_car)["hero"]), Color(0.05,0.4,0.42), func(): Game.goto("story_play", {"car": next_car, "chapter": 0})))
 			if not ok:
+				if Game.data["checkpoints"].has(Story.key(sc, ch)):
+					var retry := sp.duplicate(true)
+					retry["resume_checkpoint"] = true
+					v.add_child(_btn("آخر نقطة حفظ", Color(0.05,0.4,0.42), func(): Game.goto("drive", retry)))
 				v.add_child(_btn("إعادة الفصل", Color(0.75, 0.45, 0.1), func(): Game.goto("drive", sp)))
 			v.add_child(_btn("رجوع للقصص", Color(0.25, 0.35, 0.55), func(): Game.goto("story")))
 		"lesson":

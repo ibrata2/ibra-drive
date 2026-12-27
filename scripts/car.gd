@@ -20,6 +20,7 @@ var fuel := 100.0
 var nitro := 0.0
 var max_nitro := 0.0
 var controls := true
+var touch_pedals := {}
 var surface_grip := 1.0
 var water_level := -1000.0
 var water_depth := -10.0
@@ -141,6 +142,24 @@ func is_flipped() -> bool:
 	return global_basis.y.y < 0.3
 
 
+func _pedal(action: StringName) -> float:
+	# Keep held pedals active if a second input source releases the same action.
+	var button: TouchScreenButton = touch_pedals.get(action)
+	if is_instance_valid(button) and button.is_visible_in_tree() and button.is_pressed():
+		return 1.0
+	return Input.get_action_strength(action)
+
+
+func wake_driver() -> void:
+	controls = true
+	freeze = false
+	can_sleep = false
+	sleeping = false
+	handbrake = false
+	brake_in = 0.0
+	throttle_in = 0.0
+
+
 func _read_input() -> void:
 	if not controls:
 		throttle_in = 0.0
@@ -149,11 +168,11 @@ func _read_input() -> void:
 		handbrake = true
 		nitro_on = false
 		return
-	throttle_in = Input.get_action_strength("accelerate")
-	brake_in = Input.get_action_strength("brake")
-	steer_in = clampf(Input.get_action_strength("steer_right") - Input.get_action_strength("steer_left") + steer_bias, -1.0, 1.0)
-	handbrake = Input.is_action_pressed("handbrake")
-	nitro_on = max_nitro > 0.0 and nitro > 0.05 and Input.is_action_pressed("nitro") and throttle_in > 0.1 and fuel > 0.0
+	throttle_in = _pedal(&"accelerate")
+	brake_in = _pedal(&"brake")
+	steer_in = clampf(_pedal(&"steer_right") - _pedal(&"steer_left") + steer_bias, -1.0, 1.0)
+	handbrake = _pedal(&"handbrake") > 0.5
+	nitro_on = max_nitro > 0.0 and nitro > 0.05 and _pedal(&"nitro") > 0.5 and throttle_in > 0.1 and fuel > 0.0
 
 
 func _physics_process(delta: float) -> void:

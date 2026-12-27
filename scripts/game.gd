@@ -92,6 +92,9 @@ var arabic_font: SystemFont
 func _ready() -> void:
 	arabic_font = SystemFont.new()
 	arabic_font.font_names = PackedStringArray(["Segoe UI", "Tahoma", "Arial", "Noto Sans Arabic", "Noto Sans", "DejaVu Sans"])
+	if is_mobile():
+		Engine.physics_ticks_per_second = 60
+		Engine.max_fps = 60
 	_setup_input()
 	load_game()
 
@@ -140,22 +143,59 @@ func _joy_btn(action: String, b: int) -> void:
 # ---------------------------------------------------------------- الحفظ
 func default_data() -> Dictionary:
 	return {
-		"version": 1, "coins": 250, "scrap": 0, "parts": 0, "crystals": 0, "xp": 0,
+		"version": 1, "stars": {}, "checkpoints": {}, "album": {}, "schema_version": 2, "coins": 250, "scrap": 0, "parts": 0, "crystals": 0, "xp": 0,
 		"owned": ["pickup", "sedan"], "car": "sedan", "upgrades": {}, "paint": {},
 		"treasures": [], "visits": {}, "trips": 0, "items_total": 0,
 		"deco": {}, "truck": {}, "story": {}, "school": {}, "license": {}, "player_name": "", "asked_skill": false,
 	}
 
 
+var save_locked := false
+var revision := 0
+const SCHEMA := 2
+
+func _read_slot(path: String) -> Dictionary:
+	if not FileAccess.file_exists(path):
+		return {}
+	var file := FileAccess.open(path, FileAccess.READ)
+	if not file:
+		return {}
+	var doc = JSON.parse_string(file.get_as_text())
+	if not doc is Dictionary or not doc.get("owned") is Array:
+		return {}
+	if typeof(doc.get("coins")) not in [TYPE_FLOAT, TYPE_INT]:
+		return {}
+	for key in ["story", "upgrades", "truck", "stars", "checkpoints", "album"]:
+		if doc.has(key) and not doc[key] is Dictionary:
+			return {}
+	return doc
+
+
 func load_game() -> void:
 	data = default_data()
-	if FileAccess.file_exists(SAVE_PATH):
-		var f := FileAccess.open(SAVE_PATH, FileAccess.READ)
-		if f:
-			var parsed = JSON.parse_string(f.get_as_text())
-			if parsed is Dictionary:
-				for k in parsed:
-					data[k] = parsed[k]
+	var best := {}
+	var exists := false
+	revision = -1
+	save_locked = false
+	for suffix in ["", ".tmp", ".bak"]:
+		var path: String = SAVE_PATH + suffix
+		exists = exists or FileAccess.file_exists(path)
+		var doc := _read_slot(path)
+		if doc.is_empty():
+			continue
+		if int(doc.get("schema_version", doc.get("version", 1))) > SCHEMA:
+			save_locked = true
+			continue
+		var rev := int(doc.get("save_revision", 0))
+		if rev > revision:
+			best = doc
+			revision = rev
+	if exists and best.is_empty():
+		save_locked = true
+	if save_locked:
+		push_error("Save protected. Check backups or use the newer game version.")
+	data.merge(best, true)
+	data["schema_version"] = SCHEMA
 	for k in RES_ORDER:
 		data[k] = int(data[k])
 	if not data["owned"].has("sedan"):
@@ -163,11 +203,42 @@ func load_game() -> void:
 	data["xp"] = int(data["xp"])
 
 
-func save_game() -> void:
-	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
-	if f:
-		f.store_string(JSON.stringify(data, "  "))
+func _write_slot(path: String, snapshot: Dictionary) -> bool:
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	if not file:
+		return false
+	var encoded := JSON.stringify(snapshot)
+	file.store_string(encoded)
+	file.flush()
+	var status := file.get_error()
+	file.close()
+	return status == OK and FileAccess.get_file_as_string(path) == encoded and not _read_slot(path).is_empty()
+
+
+func save_game() -> bool:
+	if save_locked:
+		return false
+	var main := ProjectSettings.globalize_path(SAVE_PATH)
+	var temp := main + ".tmp"
+	var old := _read_slot(main)
+	# Preserve a recovered temporary slot before reusing its name.
+	var recovered := _read_slot(temp)
+	if not recovered.is_empty() and int(recovered.get("save_revision", 0)) == revision:
+		old = recovered
+	if not old.is_empty() and int(old.get("save_revision", 0)) >= revision:
+		if not _write_slot(main + ".bak.tmp", old):
+			return false
+		if DirAccess.rename_absolute(main + ".bak.tmp", main + ".bak") != OK:
+			return false
+	data["schema_version"] = SCHEMA
+	data["save_revision"] = revision + 1
+	if not _write_slot(temp, data):
+		return false
+	if DirAccess.rename_absolute(temp, main) != OK:
+		return false
+	revision += 1
 	data_changed.emit()
+	return true
 
 
 func reset_save() -> void:
@@ -268,15 +339,25 @@ func _up_mult(up_id: String) -> float:
 
 func upgrade_cost(car_id: String, up_id: String, next_level: int) -> Dictionary:
 	var m := _up_mult(up_id)
-	var car_tier := 1.0 + float(CARS.find(get_car(car_id))) * 0.12
-	m *= car_tier
-	var c := {}
-	c["coins"] = int(round((60.0 + 70.0 * next_level * next_level) * m / 10.0)) * 10
-	c["scrap"] = int(round(12.0 * next_level * m))
-	if next_level >= 2:
-		c["parts"] = int(round(5.0 * (next_level - 1) * m))
-	if next_level >= 4:
-		c["crystals"] = (next_level - 3) * 3
+	var tier := 1.0
+	if car_id.begins_with("semi") or car_id == "truck":
+		tier = 1.45
+	elif car_id in ["monster", "armored"]:
+		tier = 1.6
+	elif car_id in ["rally", "buggy"]:
+		tier = 1.35
+	elif car_id == "jeep":
+		tier = 1.25
+	elif car_id not in ["pickup", "sedan"]:
+		tier = 1.15
+	m *= tier
+	var i := clampi(next_level, 1, 5) - 1
+	var c := {"coins": roundi(float([120,280,550,950,1600][i]) * m / 10.0) * 10,
+		"scrap": ceili(float([8,16,25,40,60][i]) * m)}
+	if i > 0:
+		c["parts"] = [0,3,6,10,16][i]
+	if i >= 3:
+		c["crystals"] = [0,0,0,2,4][i]
 	return c
 
 

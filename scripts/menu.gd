@@ -1,5 +1,5 @@
 extends Node3D
-## القائمة الرئيسية: وضع القصة • أركيد (الاستكشاف الحر + توصيل بين المحافظات) • مدرسة السياقة
+## القائمة الرئيسية: عهد الرافدين • القصة • أركيد (الاستكشاف الحر + توصيل بين المحافظات) • مدرسة السياقة
 
 var ui: Control
 var turn: Node3D
@@ -82,7 +82,7 @@ func _build_ui() -> void:
 	var gap := Control.new()
 	gap.custom_minimum_size = Vector2(0, 18)
 	v.add_child(gap)
-	var b_story := UIKit.button("وضع القصة", Color(0.82, 0.42, 0.08), 26, 70)
+	var b_story := UIKit.button("عهد الرافدين • القصة", Color(0.82, 0.42, 0.08), 26, 70)
 	b_story.pressed.connect(func(): Game.goto("story"))
 	v.add_child(b_story)
 	v.add_child(UIKit.label("لكل سيارة قصة: سائق التريلة، دليل البادية، فلاح البساتين، ورالي الرافدين...", 15, Color(0.65, 0.68, 0.75), true))
@@ -123,7 +123,7 @@ func _build_ui() -> void:
 	v.add_child(sp)
 	var info := UIKit.label("فلوس %d  •  السمعة %d (%s)  •  مستوى الاستكشاف %d" % [int(Game.data["coins"]), Jobs.rep(), Jobs.rep_title(), Game.level()], 17, Color(1, 0.82, 0.35))
 	v.add_child(info)
-	var ver := UIKit.label("v3.1.0  •  برمجة وتطوير إبراهيم الخزرجي\nتطبيقاتي: ibraprogram.netlify.app  •  تليكرام: t.me/ibraprogram  •  تيك توك: ibraprogram", 15, Color(0.62, 0.65, 0.72))
+	var ver := UIKit.label("v4.0.0  •  برمجة وتطوير إبراهيم الخزرجي\nتطبيقاتي: ibraprogram.netlify.app  •  تليكرام: t.me/ibraprogram  •  تيك توك: ibraprogram", 15, Color(0.62, 0.65, 0.72))
 	v.add_child(ver)
 
 

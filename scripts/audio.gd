@@ -16,6 +16,15 @@ var wind := 0.3
 var waves := 0.0
 var engine_on := true
 
+var skid := 0.0
+var rolling := 0.0
+var spray := 0.0
+var _pitch := 50.0
+var _gain := 0.0
+var _road := 0.0
+var _hiss := 0.0
+var _rubber := 0.0
+var _squeal_phase := 0.0
 var _ph := 0.0
 var _ph2 := 0.0
 var _lp := 0.0
@@ -69,16 +78,25 @@ func _fill_engine() -> void:
 	if engine_pb == null:
 		return
 	var n := engine_pb.get_frames_available()
-	var f := 32.0 + rpm * 120.0
-	var vol := (0.18 + engine_load * 0.22) if engine_on else 0.0
+	var target := 32.0 + rpm * 120.0
+	var load_factor := clampf(absf(engine_load), 0.0, 1.0)
+	var volume := (0.18 + load_factor * 0.22) if engine_on else 0.0
 	for i in n:
-		_ph = fmod(_ph + f / RATE, 1.0)
-		_ph2 = fmod(_ph2 + f * 0.5 / RATE, 1.0)
-		var saw := _ph * 2.0 - 1.0
-		var pulse := 1.0 if _ph2 < 0.3 else -0.4
-		var s := saw * 0.55 + pulse * 0.35 + (randf() - 0.5) * 0.12 * (0.3 + engine_load)
-		_lp += (s - _lp) * (0.12 + rpm * 0.18)
-		var v := _lp * vol
+		_pitch += (target - _pitch) * 0.001
+		_gain += (volume - _gain) * 0.002
+		_ph = fmod(_ph + _pitch / RATE, 1.0)
+		_ph2 = fmod(_ph2 + _pitch * 0.5 / RATE, 1.0)
+		var noise := randf() - 0.5
+		var exhaust := sin(TAU * _ph) * 0.46 + sin(TAU * _ph2) * 0.25
+		var intake := sin(2.0 * TAU * _ph) * (0.1 + load_factor * 0.15)
+		_lp += (noise - _lp) * 0.08
+		_road += (rolling - _road) * 0.001
+		_hiss += (spray - _hiss) * 0.001
+		_rubber += (skid - _rubber) * 0.0015
+		_squeal_phase = fmod(_squeal_phase + (740.0 + 360.0 * _rubber + _lp * 500.0) / RATE, 1.0)
+		var tires := _road * _lp * 0.7 + _hiss * (noise - _lp) * 0.22
+		tires += _rubber * (sin(TAU * _squeal_phase) * 0.085 + noise * 0.14)
+		var v := (exhaust + intake + _lp * 0.35) * _gain + tires
 		engine_pb.push_frame(Vector2(v, v))
 
 

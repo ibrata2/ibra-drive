@@ -1,5 +1,5 @@
 extends Node3D
-## وضع القصة: تختار سيارة، تشوف قصتها وفصولها. play_arg = {car, chapter} يشغّل الحوار وبعدين المهمة
+## عهد الرافدين: تختار سيارة، تشوف قصتها وفصولها. play_arg = {car, chapter} يشغّل الحوار وبعدين المهمة
 
 const MH := preload("res://scripts/mission_hud.gd")
 
@@ -34,7 +34,7 @@ func _ready() -> void:
 	var first := ""
 	for s in Story.STORIES:
 		var p := Story.progress(s["car"])
-		if p > 0 and p < s["chapters"].size():
+		if p < s["chapters"].size():
 			first = s["car"]
 			break
 	_select(first if first != "" else Story.STORIES[0]["car"])
@@ -84,8 +84,8 @@ func _build() -> void:
 	top.offset_top = 16
 	top.add_theme_constant_override("separation", 16)
 	ui.add_child(top)
-	top.add_child(UIKit.label("وضع القصة", 36, UIKit.GOLD))
-	top.add_child(UIKit.label("كل سيارة إلها قصة مختلفة", 18, Color(0.75, 0.78, 0.85)))
+	top.add_child(UIKit.label("عهد الرافدين", 36, UIKit.GOLD))
+	top.add_child(UIKit.label("٨ سواق • ٣٢ رحلة • درب واحد", 18, Color(0.75, 0.78, 0.85)))
 	top.add_child(UIKit.spacer())
 	top.add_child(UIKit.label("فلوس %d" % int(Game.data["coins"]), 20, Color(1, 0.82, 0.3)))
 	var back := UIKit.button("رجوع للقائمة", Color(0.22, 0.24, 0.28), 17, 44)
@@ -153,7 +153,17 @@ func _select(car_id: String) -> void:
 		var goal_t: String = {"deliver": "توصيل", "race": "سباق", "rescue": "إنقاذ"}.get(m.get("goal", "deliver"), "")
 		var locked := i > p
 		var col := Color(0.12, 0.3, 0.18) if i < p else (Color(0.55, 0.32, 0.08) if i == p else Color(0.15, 0.15, 0.17))
+		var key := Story.key(car_id, i)
+		var stars := int(Game.data["stars"].get(key, 0))
 		var mark := "✓ " if i < p else ("▶ " if i == p else "(مقفل) ")
+		if stars > 0:
+			mark = "★".repeat(stars) + " "
+		if not locked and Game.data["checkpoints"].has(key):
+			var resume := UIKit.button("كمّل من آخر نقطة • " + str(ch["title"]), Color(0.05,0.4,0.42), 18, 52)
+			var mission := Story.mission_for(car_id, i)
+			mission["resume_checkpoint"] = true
+			resume.pressed.connect(func(): Game.goto("drive", mission))
+			chapters_box.add_child(resume)
 		var b := UIKit.button("%sالفصل %d: %s\n%s • %s • مكافأة %d" % [mark, i + 1, ch["title"], goal_t, where, int(ch["reward"])], col, 17, 66)
 		b.alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		b.disabled = locked

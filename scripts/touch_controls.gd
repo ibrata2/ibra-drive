@@ -17,7 +17,7 @@ func _ready() -> void:
 	_add("handbrake", "هاند", Vector2(1, 1), Vector2(-340, -330), 62, Color(0.55, 0.4, 0.1))
 	_add("nitro", "نيترو", Vector2(1, 1), Vector2(-140, -385), 62, Color(0.15, 0.4, 0.65))
 	# فوك: أزرار سريعة
-	var small := [["pause", "إيقاف"], ["camera", "كاميرا"], ["headlights", "ضوء"], ["interact", "E"], ["reset_car", "R"], ["horn", "زمّور"], ["tow", "مساعدة"]]
+	var small := [["pause", "إيقاف"], ["camera", "كاميرا"], ["headlights", "ضوء"], ["interact", "E"], ["reset_car", "R"], ["horn", "زمّور"], ["tow", "مساعدة"], ["photo", "صورة"]]
 	for i in small.size():
 		_add(small[i][0], small[i][1], Vector2(0, 0), Vector2(70 + i * 112, 250), 46, Color(0.12, 0.13, 0.17))
 	get_viewport().size_changed.connect(_layout)

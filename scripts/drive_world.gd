@@ -207,12 +207,12 @@ func _ready() -> void:
 		var intro: Array = School.lesson(lesson_id).get("intro", [])
 		if not intro.is_empty():
 			car.controls = false
-			mhud.show_dialog(intro, func(): car.controls = true)
+			mhud.show_dialog(intro, _finish_briefing)
 	elif exam_mode:
 		car.controls = false
 		mhud.show_dialog([["الفاحص أبو مهدي", "السلام عليكم. اليوم امتحان الإجازة: طريق ريفي من الحلة لكربلاء."],
 			["الفاحص أبو مهدي", "بالمدن السرعة ٦٠، وبرا ٩٠. بالسيطرة توكف. ولا تضرب شي. أكثر من غلطتين وما تنجح."],
-			["الفاحص أبو مهدي", "شد حزامك... وتوكل على الله."]], func(): car.controls = true)
+			["الفاحص أبو مهدي", "شد حزامك... وتوكل على الله."]], _finish_briefing)
 	_update_daylight(0.0)
 	start_hour = hour
 	if float(spec.get("deadline", -1.0)) > 0.0:
@@ -220,6 +220,10 @@ func _ready() -> void:
 	if goal == "race":
 		race_time = float(spec.get("time_limit", 180.0))
 	last_v = car.linear_velocity
+	if spec.get("kind") == "story":
+		_restore_leg()
+		if not finished:
+			car.wake_driver()
 	_intro_toasts()
 	for a in OS.get_cmdline_user_args():
 		if a == "--autopilot":
@@ -1031,7 +1035,7 @@ func _build_tracks() -> void:
 func _needed_tiles(center: Vector3) -> Dictionary:
 	var need := {}
 	var z_hi := minf(center.z + BEHIND, 260.0)
-	var z_lo := maxf(center.z - AHEAD, -route_len - 300.0)
+	var z_lo := maxf(center.z - (500.0 if Game.is_mobile() else AHEAD), -route_len - 300.0)
 	var iz0 := int(floor(z_lo / TILE))
 	var iz1 := int(floor(z_hi / TILE))
 	for iz in range(iz0, iz1 + 1):
@@ -1297,8 +1301,8 @@ func _finish_tile(key: Vector2i, data: Dictionary) -> void:
 	mi_lo.mesh = mesh_lo
 	mi_lo.material_override = ground_mat
 	mi_lo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mi.visibility_range_end = TERRAIN_LOD_DIST
-	mi_lo.visibility_range_begin = TERRAIN_LOD_DIST
+	mi.visibility_range_end = 190.0 if Game.is_mobile() else TERRAIN_LOD_DIST
+	mi_lo.visibility_range_begin = mi.visibility_range_end
 	node.add_child(mi_lo)
 	var body := StaticBody3D.new()
 	body.position = Vector3(x0 + TILE * 0.5, 0, z0 + TILE * 0.5)
@@ -1402,7 +1406,7 @@ func _stream_roads(cp: Vector3) -> void:
 		return
 	var cs := -cp.z
 	var i0 := int(floor(maxf(cs - BEHIND - 60.0, -70.0) / SEG))
-	var i1 := int(floor(minf(cs + AHEAD + 60.0, route_len + 100.0) / SEG))
+	var i1 := int(floor(minf(cs + (500.0 if Game.is_mobile() else AHEAD) + 60.0, route_len + 100.0) / SEG))
 	for key in road_nodes.keys():
 		if int(key) < i0 - 1 or int(key) > i1 + 1:
 			(road_nodes[key] as Node).queue_free()
@@ -2368,6 +2372,7 @@ func _cargo_damage(delta: float) -> void:
 	if settle_t > 0.0:
 		settle_t -= delta
 		return
+	vibration = lerpf(vibration, smoothstep(4.0, 26.0, a), 1.0 - exp(-8.0 * delta))
 	var fr := float(cargo.get("fragile", 0.0))
 	var straps := 1.0 - 0.12 * Jobs.trailer_level("straps") if not trailers.is_empty() else 1.0
 	var susp := 1.0 - 0.05 * Game.upgrade_level(car.car_id, "suspension")
@@ -2408,6 +2413,9 @@ func _physics_process(delta: float) -> void:
 	_update_trailers(delta)
 	_cargo_damage(delta)
 	_route_logic(delta)
+	if spec.get("kind") == "story" and not finished:
+		_save_leg()
+		_radio()
 	_update_sheep(delta)
 	if autopilot:
 		_autopilot()
@@ -3017,6 +3025,9 @@ func _update_prompt() -> void:
 
 
 func _photo() -> void:
+	if shot_busy:
+		return
+	shot_busy = true
 	hud.visible = false
 	if mhud:
 		mhud.visible = false
@@ -3026,11 +3037,20 @@ func _photo() -> void:
 	hud.visible = true
 	if mhud:
 		mhud.visible = true
-	var dir := OS.get_system_dir(OS.SYSTEM_DIR_PICTURES).path_join("IBRA DRIVE")
+	shot_busy = false
+	var dir := "user://album" if Game.is_mobile() else OS.get_system_dir(OS.SYSTEM_DIR_PICTURES).path_join("IBRA DRIVE")
 	DirAccess.make_dir_recursive_absolute(dir)
 	var f := dir.path_join("IBRA_DRIVE_%s.png" % Time.get_datetime_string_from_system().replace(":", "-"))
-	img.save_png(f)
-	hud.toast("انحفظت الصورة: Pictures/IBRA DRIVE", Color(0.7, 0.9, 1.0), 3.0)
+	if img == null or img.save_png(f) != OK:
+		hud.toast("تعذّر حفظ الصورة",Color.ORANGE,2.0)
+		return
+	var bonus := ""
+	if spec.get("kind") == "story" and car_s > route_len * 0.1 and not Game.data["album"].has(_mission_key()):
+		Game.data["album"][_mission_key()] = f
+		Game.data["coins"] = int(Game.data["coins"]) + 80
+		if Game.save_game():
+			bonus = " • أول صورة للطريق +٨٠"
+	hud.toast("انحفظت الصورة" + bonus, Color(0.7,0.9,1.0),3.0)
 
 
 func _intro_toasts() -> void:
@@ -3106,16 +3126,33 @@ func _deliver() -> void:
 				if int(res[k[0]]) > 0:
 					lines.append([k[1], -int(res[k[0]])])
 					total -= int(res[k[0]])
-			var final := maxi(int(total), 0)
-			Game.data["coins"] = int(Game.data["coins"]) + final
 			var sc: String = spec.get("story_car", "")
 			var ch := int(spec.get("chapter", 0))
-			Story.set_progress(sc, ch + 1)
-			if sc.begins_with("semi"):
+			var first := ch >= Story.progress(sc)
+			var key := Story.key(sc,ch)
+			var punctual := float(res["late_h"]) <= 0
+			var precision := dmg <= 0.05 and car_damage < 0.1 and fines == 0
+			if goal == "race":
+				precision = precision and race_time >= 10.0
+			var stars := 1 + int(punctual) + int(precision)
+			Game.data["stars"][key] = maxi(int(Game.data["stars"].get(key,0)), stars)
+			var before := total
+			total = minf(total + (base * 0.1 if precision else 0.0), base * 1.4)
+			if not first:
+				total *= 0.4
+			var final := maxi(int(total), 0)
+			if final != int(before):
+				lines.append(["تقييم الرحلة" if first else "إعادة الفصل",final - int(before)])
+			Game.data["coins"] = int(Game.data["coins"]) + final
+			Game.data["checkpoints"].erase(key)
+			if first:
 				var tr := Jobs.truck()
-				tr["rep"] = int(tr["rep"]) + 3
-			Game.save_game()
-			data["title"] = "خلص الفصل: %s" % spec.get("title", "")
+				var gain := int(Story.REP.get(sc,1))
+				tr["rep"] = int(tr["rep"]) + gain
+				data["rep"] = "سمعة النقل +%d" % gain
+			Story.set_progress(sc, ch + 1)
+			var persisted := Game.save_game()
+			data["title"] = ("★".repeat(stars) + "  " + str(spec.get("title",""))) if persisted else "تنبيه • تعذّر حفظ النتيجة"
 			data["lines"] = lines
 			data["total"] = final
 			data["outro"] = Story.story_for(sc)["chapters"][ch].get("outro", [])
@@ -3236,3 +3273,104 @@ func _autopilot() -> void:
 		Input.action_release("brake")
 	if _in_end_zone() and kmh < 3.0 and not finished:
 		_interact()
+
+
+# Campaign progress is indexed by the original car and chapter IDs.
+var vibration := 0.0
+var saved_step := 0
+var radio_step := 0
+var shot_busy := false
+const RUN_FIELDS := ["hours_elapsed","hour","damage","car_damage","race_time","rings_done","fatigue","fines","fuel_cost","repairs","food","checkpoint_ok","spare_used","broken_props"]
+
+func _mission_key() -> String:
+	return Story.key(spec.get("story_car", ""), int(spec.get("chapter", 0)))
+
+
+func _save_leg() -> void:
+	if finished or spec.get("kind") != "story" or not car.controls or car.grounded_count < 2:
+		return
+	var count := 1 if route_len < 2000 else (2 if route_len <= 3500 else (3 if route_len <= 5000 else 5))
+	var step := floori(car_s / route_len * (count + 1))
+	if step <= saved_step or step > count or car_s > route_len - 100.0:
+		return
+	if car.is_flipped() or car.water_depth > 0.2 or car.fuel <= 0:
+		return
+	if goal == "rescue" and not towing and car_s > route_len * 0.5:
+		return
+	for f in features:
+		if f["type"] in ["check","roadblock","stuck"] and absf(car_s - float(f["s"])) < 35.0:
+			return
+	var flags := {}
+	for i in features.size():
+		var f: Dictionary = features[i]
+		if f.get("done",false) or f.get("state","") in ["passed","open"]:
+			flags[str(i)] = f.get("state","done")
+	var snapshot := {"step":step, "s":car_s, "u":car_u, "seed":route_seed, "fuel":car.fuel, "nitro":car.nitro,
+		"burst":car.burst_wheel, "towing":towing, "flags":flags, "length":route_len}
+	for field in RUN_FIELDS:
+		snapshot[field] = get(field)
+	Game.data["checkpoints"][_mission_key()] = snapshot
+	saved_step = step
+	if Game.save_game():
+		hud.toast("انحفظ الطريق ✓  %d / %d" % [step,count], Color(0.45,1,0.82), 2.0)
+	else:
+		hud.toast("تعذّر حفظ التقدم",Color.ORANGE,3.0)
+
+
+func _restore_leg() -> void:
+	if not spec.get("resume_checkpoint", false):
+		return
+	var saved: Dictionary = Game.data["checkpoints"].get(_mission_key(), {})
+	if int(saved.get("seed",-1)) != route_seed or absf(float(saved.get("length",0)) - route_len) > 1.0:
+		return
+	var s := clampf(float(saved["s"]),0.0,route_len)
+	var u := float(saved["u"])
+	var pos := _route_pos(s,u)
+	pos.y = ground_h(pos.x,pos.z) + 1.4
+	car.global_transform = Transform3D(Basis(Vector3.UP,road_yaw(s)),pos)
+	car.linear_velocity = Vector3.ZERO
+	car.angular_velocity = Vector3.ZERO
+	car.fuel = float(saved["fuel"])
+	car.nitro = float(saved["nitro"])
+	car.burst_wheel = int(saved["burst"])
+	if car.burst_wheel >= 0:
+		car.speed_mult = 0.78
+		car.steer_bias = _burst_bias()
+	for field in RUN_FIELDS:
+		var v = saved.get(field,get(field))
+		set(field, int(v) if typeof(get(field)) == TYPE_INT else v)
+	car_s = s
+	max_s = s
+	car_u = u
+	saved_step = int(saved["step"])
+	for i in features.size():
+		var f: Dictionary = features[i]
+		if f["type"] == "stuck" and saved["towing"]:
+			_attach_tow(f)
+		if not saved["flags"].has(str(i)):
+			continue
+		if f["type"] == "check":
+			f["state"] = saved["flags"][str(i)]
+			_open_arm(f)
+		elif f.has("done"):
+			f["done"] = true
+			if f["type"] == "ring":
+				f["node"].visible = false
+	_stream(true)
+	_place_trailers()
+	cam.snap()
+
+
+func _radio() -> void:
+	if spec.get("story_car") != "monster" or spec.get("chapter") != 2:
+		return
+	var calls := ["سلمان • درب السدّة مفتوح", "أبو جاسم • المؤن عبرت", "مصطفى • العوائل بالمضيف", "رامي • اتبع أعمدة الخشب", "نور • دير بالك عالماي العميق", "كاوه • حبل الإنقاذ جاهز", "حيدر • شايف أضويتك يا جبار!"]
+	var stage := clampi(floori(car_s / route_len * 8.0),0,7)
+	if stage > radio_step:
+		radio_step = stage
+		hud.toast(calls[stage-1],Color(1,0.85,0.45),3.0)
+
+
+func _finish_briefing() -> void:
+	if not finished and is_instance_valid(car):
+		car.wake_driver()
