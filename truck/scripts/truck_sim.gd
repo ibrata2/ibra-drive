@@ -157,7 +157,7 @@ func step(dt: float) -> void:
 	# ---------------- المخرج: ندخله إذا اللاعب طالبه ووصلنا بدايته
 	if ramp.is_empty() and ramp_armed != "":
 		for r in road.ramps:
-			if r.id == ramp_armed and s >= r.s_start + 40.0 and s < r.s_start + 160.0:
+			if r.id == ramp_armed and s >= r.s_start + 8.0 and s < r.s_start + 160.0:
 				ramp = r
 				ramp_armed = ""
 				ramp_lane = pref_ramp_lane

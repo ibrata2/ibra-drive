@@ -127,6 +127,9 @@ func update(dt: float, player: TruckSim, trucks: Array) -> void:
 		# منطقة السيطرة: كل السيارات تخفف وتطلع من المسار الأيسر
 		var v_des: float = c.v_des
 		# بعد البوري: يسرّع شوية حتى يبتعد عنك لحد ما يلكى مجال يفسح
+		c.yield_t = maxf(float(c.get("yield_t", 0.0)) - dt, 0.0)
+		if c.yield_t > 0.0:
+			v_des *= 0.7
 		c.honk_t = maxf(float(c.get("honk_t", 0.0)) - dt, 0.0)
 		if c.honk_t > 0.0:
 			v_des *= 1.3
@@ -156,15 +159,35 @@ func update(dt: float, player: TruckSim, trucks: Array) -> void:
 			if honked:
 				slow = true
 				c.honked = false
+			var fast: bool = c.v_des > 25.0
+			# تريلة داخلة للطريق من مخرج قريب: اللي بالمسار الأيمن يفسح
+			var merging := false
+			if c.dir > 0 and c.lane == Road.LANES - 1:
+				for t in trucks:
+					var tm: TruckSim = t
+					if not tm.ramp.is_empty() and tm.ramp.get("rejoin", false) and tm.s > float(tm.ramp.s_end) - 320.0 and absf(tm.s - c.s) < 90.0:
+						merging = true
 			if checkpoint_s > 0.0 and c.dir > 0 and c.lane == 0 and absf(c.s - checkpoint_s) < 260.0:
 				want = 1
+			elif merging:
+				want = -1 if _lane_free(c, c.lane - 1, trucks) else 0
+				if want == 0:
+					c.honk_t = 0.0
+					c.yield_t = 3.0
+			elif c.lane == 0 and not fast:
+				# المسار الأيسر للسريعين بس
+				want = 1
+			elif c.lane == 0 and rng.randf() < 0.45 and _lane_free(c, 1, trucks):
+				# التجاوز خلص: يرجع يمين
+				want = 1
 			elif slow:
-				want = -1 if _lane_free(c, c.lane - 1, trucks) else (1 if _lane_free(c, c.lane + 1, trucks) else 0)
+				var can_left: bool = c.lane - 1 >= (0 if fast else 1)
+				want = -1 if (can_left and _lane_free(c, c.lane - 1, trucks)) else (1 if _lane_free(c, c.lane + 1, trucks) else 0)
 			elif c.lane < Road.LANES - 1 and rng.randf() < 0.3 and _lane_free(c, c.lane + 1, trucks):
 				want = 1
 			if honked and want == 0:
 				# يفسح للجهة الثانية إذا الأولى مشغولة، وإذا ما كو مكان يسرّع ويبعد
-				want = 1 if _lane_free(c, c.lane + 1, trucks) else (-1 if _lane_free(c, c.lane - 1, trucks) else 0)
+				want = 1 if _lane_free(c, c.lane + 1, trucks) else (-1 if (c.lane - 1 >= (0 if fast else 1) and _lane_free(c, c.lane - 1, trucks)) else 0)
 				if want == 0:
 					c.lc_t = 0.4
 			if want != 0 and _lane_free(c, c.lane + want, trucks):
@@ -201,6 +224,6 @@ func _recycle(c: Dictionary, player: TruckSim) -> void:
 	else:
 		c.s = player.s + rng.randf_range(800.0, 1250.0)
 	c.s = clampf(c.s, road.s0 + 20.0, road.length + 250.0)
-	c.lane = rng.randi_range(0 if c.v_des > 22.0 else 1, Road.LANES - 1)
+	c.lane = rng.randi_range(0 if c.v_des > 25.0 else 1, Road.LANES - 1)
 	c.d = Road.lane_center(c.lane)
 	c.v = c.v_des * 0.9

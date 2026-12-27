@@ -112,18 +112,38 @@ func _ready() -> void:
 		state = "drive"
 	else:
 		_start_intro()
+	if TGame.arg("park") != "":
+		# للتجربة: يبدي الركن مباشرة قدام الباب
+		(func():
+			await get_tree().create_timer(0.3).timeout
+			_finish_coupling()
+			state = "drive"
+			dock = depot_end.docks[2]
+			player.ramp = depot_end.ramp
+			player.ramp_lane = 1
+			player.s = dock.s + 14.0
+			player.d = depot_end.dr + 2.0
+			player.v = 0.0
+			for k in 30:
+				pv.update(0.05)
+			_start_park()).call()
+	if TGame.arg("exit") != "":
+		# للتجربة: ينزل للمخرج الجاي تلقائياً
+		(func(): await get_tree().create_timer(0.5).timeout; player.try_take_exit()).call()
 	if TGame.arg("cam") != "":
 		rig.set_mode(int(TGame.arg("cam")))
 		rig.blend = 1.0
-	if test_mode:
+	if test_mode and TGame.arg("diag") != "":
+		_ramp_diag.call_deferred()
+	elif test_mode:
 		_run_tests.call_deferred()
 
 
 # ================================================================== بناء العالم
 func _build_world() -> void:
 	road = Road.new()
-	var feats := [[-150.0, 450.0], [S_FUEL1, S_FUEL1 + 520.0], [S_CP - 300.0, S_CP + 80.0], [S_REST, S_REST + 620.0],
-		[S_FUEL2, S_FUEL2 + 520.0], [S_DEPOT - 100.0, S_DEPOT + 700.0]]
+	var feats := [[-150.0, 450.0], [S_FUEL1, S_FUEL1 + 640.0], [S_CP - 300.0, S_CP + 80.0], [S_REST, S_REST + 760.0],
+		[S_FUEL2, S_FUEL2 + 640.0], [S_DEPOT - 100.0, S_DEPOT + 700.0]]
 	var biome: String = trip.get("biome", "center")
 	Road.far_hills = {"north": 22.0, "mountain": 70.0}.get(biome, 0.0)
 	road.build(ROUTE_LEN, int(trip.get("seed", 2027)), feats)
@@ -344,6 +364,11 @@ func _setup_env() -> void:
 	sun.shadow_enabled = int(TGame.setting("gfx", 2)) >= 1
 	sun.directional_shadow_max_distance = 140.0 if not TGame.is_mobile() else 80.0
 	sun.shadow_blur = 1.2
+	# بدون خط بين طبقات الظل (كان يبين شريط عرضي على الطريق)
+	sun.directional_shadow_blend_splits = true
+	sun.directional_shadow_fade_start = 0.65
+	sun.shadow_normal_bias = 1.6
+	sun.shadow_bias = 0.06
 	sun.light_angular_distance = 0.6 if not TGame.is_mobile() else 0.0
 	add_child(sun)
 	# أضواء حقيقية قريبة من اللاعب (تنقل لأقرب أعمدة إنارة بالليل)
@@ -448,6 +473,7 @@ func _read_input(dt: float) -> void:
 		gas = test_in.gas
 	player.in_gas = gas if state == "drive" and not paused else 0.0
 	player.in_brake = test_in.get("brake", Input.get_action_strength(TGame.act("brake")))
+	_stop_assist()
 	player.in_ebrake = Input.is_action_pressed(TGame.act("ebrake"))
 	player.in_boost = Input.is_action_pressed(TGame.act("boost"))
 	player.in_steer = Input.get_action_strength(TGame.act("right")) - Input.get_action_strength(TGame.act("left"))
@@ -609,6 +635,7 @@ func _fuel_panel(f: Dictionary) -> void:
 func _close_facility(f: Dictionary) -> void:
 	hud.hide_panel()
 	busy_facility = ""
+	served[f.get("id", "")] = true
 	if f.has("attendant"):
 		f.attendant.state = "idle"
 	TGame.save_game()
@@ -621,17 +648,17 @@ func _rest_panel() -> void:
 			TGame.data.money -= 1000
 			fatigue = maxf(fatigue - 0.35, 0.0)
 			hud.say("جاي مهيّل ✓ التعب نزل", 2.0)
-			_close_facility({}), Color(0.5, 0.25, 0.1)],
+			_close_facility({"id": rest.id}), Color(0.5, 0.25, 0.1)],
 		["لفة كباب وجاي (6,000 د.ع)", func():
 			TGame.data.money -= 6000
 			fatigue = 0.0
 			player.boost = 1.0
 			hud.say("شبعت واسترحت ✓", 2.0)
-			_close_facility({}), Color(0.55, 0.2, 0.08)],
+			_close_facility({"id": rest.id}), Color(0.55, 0.2, 0.08)],
 		["حفظ ومواصلة", func():
 			TGame.save_game()
 			hud.say("تم الحفظ ✓", 1.5)
-			_close_facility({})],
+			_close_facility({"id": rest.id})],
 	])
 
 
@@ -818,12 +845,12 @@ func _checkpoint_logic(dt: float) -> void:
 		"approach":
 			if front > line - 80.0 and player.kmh() > 30.0:
 				hud.warning("خفف السرعة! سيطرة")
-			if player.v < 0.6 and front > line - 14.0 and front < line + 3.0:
+			if player.v < 0.6 and front > line - 30.0 and front < line + 8.0:
 				cp_state = "talk"
 				cp_t = 0.0
 				checkpoint.officer.state = "walk"
 				hud.say("الشرطي جاي يمّك...", 2.0)
-			elif front > line + 4.0:
+			elif front > line + 12.0 and player.kmh() > 8.0:
 				_cp_violation()
 		"talk":
 			if cp_t > 2.0 and not hud.panel.visible:
@@ -926,6 +953,43 @@ func _police_logic(dt: float) -> void:
 
 
 # ================================================================== المنشآت والمخارج
+var served := {}               # المحطات اللي خلصت خدمتها بهالنزلة
+
+
+## القيادة الآلية للتوقف: بالسيطرة وبالمحطة والاستراحة يخفف ويوكف بالمكان الصح لوحده
+func _stop_assist() -> void:
+	if state != "drive" or not bool(TGame.setting("auto_stop", true)):
+		return
+	var dist := -999.0
+	if player.ramp.is_empty():
+		served.clear()
+		var line := S_CP - 6.0
+		if cp_state == "approach" and player.rect_s_max() > line - 320.0 and player.rect_s_max() < line + 2.0:
+			dist = (line - 1.5) - player.rect_s_max()
+	else:
+		var rid: String = player.ramp.get("id", "")
+		if not served.has(rid) and busy_facility == "":
+			for f in fuel_stations:
+				if f.id == rid:
+					dist = (f.bay[0] + f.bay[1]) * 0.5 - player.s
+			if rid == rest.id:
+				dist = (rest.bay[0] + rest.bay[1]) * 0.5 - player.s
+	if dist < -6.0:
+		return
+	if dist < 0.0:
+		dist = 0.0
+	var v_allow := sqrt(dist * 2.0 * 1.3) + (0.0 if dist < 3.0 else 0.6)
+	if player.v > v_allow:
+		player.in_gas = 0.0
+		player.in_brake = maxf(player.in_brake, clampf((player.v - v_allow) / 3.0 + 0.25, 0.25, 1.0))
+	elif dist < 1.5:
+		player.in_gas = 0.0
+		player.in_brake = maxf(player.in_brake, 1.0 if player.v > 0.05 else 0.0)
+		player.reverse_t = 0.0
+	if Engine.get_process_frames() % 40 == 0 and dist > 3.0:
+		hud.say("قيادة آلية: يخفف ويوكف بالمكان", 0.8)
+
+
 func _facility_logic(_dt: float) -> void:
 	# تنبيه المخرج القادم
 	var ex := player.next_exit(520.0) if player.ramp.is_empty() else {}
@@ -936,6 +1000,13 @@ func _facility_logic(_dt: float) -> void:
 			hud.prompt = ("اضغط E أو يمين للنزول إلى " if not TGame.is_mobile() else "اضغط نزول للدخول إلى ") + nm
 			hud.prompt_t = 0.2
 			touch.show_interact = true
+	if not player.ramp.is_empty() and player.v < 0.3 and busy_facility == "" and not served.has(player.ramp.id) and not hud.panel.visible:
+		# وقفت بالمكان: الخدمة تفتح لوحدها
+		for f in fuel_stations:
+			if player.ramp.id == f.id and player.s > f.bay[0] and player.s < f.bay[1]:
+				_fuel_panel(f)
+		if player.ramp.id == rest.id and player.s > rest.bay[0] - 40.0 and player.s < rest.bay[1] + 40.0:
+			_rest_panel()
 	if not player.ramp.is_empty() and player.v < 0.8 and busy_facility == "":
 		for f in fuel_stations:
 			if player.ramp.id == f.id and player.s > f.bay[0] and player.s < f.bay[1]:
@@ -983,45 +1054,109 @@ func _start_park() -> void:
 	player.v = 0.0
 	pv.attached = false
 	var dr: float = depot_end.dr
-	# الوضعية النهائية: المقطورة بظهرها على الرصيف (الرصيف على يمين الساحة)
 	var dock_s: float = dock.s
-	var back_end := road.point(dock_s, dr + 37.2)
-	back_end.y = road.center(dock_s).y + 0.045
-	var yaw_dock := road.heading(dock_s) - PI / 2
-	var trailer_dir := Road.fwd_of(yaw_dock)
-	var kp := back_end - trailer_dir * -(Models.TRAILER_LEN + 0.1)
-	kp = back_end + Road.fwd_of(yaw_dock) * (Models.TRAILER_LEN + 0.1) * 1.0
-	var start_t := pv.tractor_xf
-	var start_tr := pv.tr_node.global_transform
-	park_path = [start_t, start_tr, yaw_dock, kp]
-	hud.say("ركن تلقائي على الباب %d... (صوت الريوس)" % dock.n, 3.0)
+	# إطار الباب: u على طول الساحة، w باتجاه الرصيف (يمين)
+	var o := road.point(dock_s, 0.0)
+	o.y = road.center(dock_s).y + 0.045
+	var u := Road.fwd_of(road.heading(dock_s))
+	var w := road.right(dock_s)
+	# وين محور المقطورة هسه (بالإطار المحلي)
+	var axle_w: Vector3 = pv.tr_node.global_transform * Vector3(0, 0, Models.TRAILER_AXLE)
+	var q0 := Vector2((axle_w - o).dot(u), (axle_w - o).dot(w))
+	var tr_fwd: Vector3 = -(pv.tr_node.global_transform.basis.z)
+	var h0 := Vector2(tr_fwd.dot(u), tr_fwd.dot(w)).normalized()
+	# النهاية: ظهر المقطورة على الرصيف، والمقطورة عمودية عليه
+	var w_end: float = dr + 37.2 - (Models.TRAILER_LEN - Models.TRAILER_AXLE)
+	var q_end := Vector2(0.0, w_end)
+	# المرحلة 1: يتقدم ويلف يسار (عكس الرصيف) حتى ياخذ زاوية
+	var ang := deg_to_rad(38.0)
+	var h1 := Vector2(cos(ang), -sin(ang))
+	var q1 := Vector2(maxf(q0.x + 16.0, 26.0), q0.y - 6.0)
+	var fwd := [q0, q0 + h0 * 9.0, q1 - h1 * 9.0, q1]
+	# المرحلة 2: ريوس، المقطورة تدخل بظهرها للباب
+	var rev := [q1, q1 - h1 * 12.0, q_end - Vector2(0, 1) * 14.0, q_end]
+	park_path = [o, u, w, fwd, rev, Vector2.ZERO, 0.0, 0.0]
+	hud.say("ركن على الباب %d: يتقدم ويلف، وبعدين ريوس للرصيف" % dock.n, 3.5)
+
+
+static func _bez(p: Array, t: float) -> Vector2:
+	var a: Vector2 = p[0]
+	var b: Vector2 = p[1]
+	var c: Vector2 = p[2]
+	var d: Vector2 = p[3]
+	var mt := 1.0 - t
+	return a * mt * mt * mt + b * 3.0 * mt * mt * t + c * 3.0 * mt * t * t + d * t * t * t
+
+
+## نقطة محور المقطورة واتجاهها (المقطورة ما بيها ستيرنك: تمشي على مماس مسارها)
+func _park_pose(tt: float) -> Array:
+	var T1 := 6.0
+	var T2 := 11.0
+	var reverse := tt > T1
+	var pts: Array = park_path[4] if reverse else park_path[3]
+	var k := clampf((tt - T1) / T2, 0.0, 1.0) if reverse else clampf(tt / T1, 0.0, 1.0)
+	k = smoothstep(0.0, 1.0, k)
+	var q := _bez(pts, k)
+	var q2 := _bez(pts, minf(k + 0.01, 1.0))
+	var qb := _bez(pts, maxf(k - 0.01, 0.0))
+	var tan := (q2 - qb).normalized()
+	var heading := -tan if reverse else tan
+	return [q, heading, reverse]
 
 
 func _park_step(_dt: float) -> void:
-	var t := clampf(state_t / 7.0, 0.0, 1.0)
-	var start_t: Transform3D = park_path[0]
-	var start_tr: Transform3D = park_path[1]
-	var yaw_dock: float = park_path[2]
-	var kp: Vector3 = park_path[3]
-	var e := smoothstep(0.0, 1.0, t)
-	# المقطورة تلف وترجع لورا على الرصيف، والرأس قدامها
-	var tr_yaw := lerp_angle(start_tr.basis.get_euler().y, yaw_dock + PI, e)
-	var tr_pos := start_tr.origin.lerp(kp, e)
-	tr_pos.y = start_tr.origin.y
-	var tr_xf := Transform3D(Basis(Vector3.UP, tr_yaw), tr_pos)
-	pv.tr_node.global_transform = tr_xf
-	var art := sin(e * PI) * 0.45
-	var t_yaw := tr_yaw + art
-	var hitch := tr_pos
-	var t_pos := hitch + Road.fwd_of(t_yaw) * -0.3 * -1.0
-	t_pos = hitch - Basis(Vector3.UP, t_yaw) * Vector3(0, 0, -0.3)
+	var o: Vector3 = park_path[0]
+	var u: Vector3 = park_path[1]
+	var w: Vector3 = park_path[2]
+	var tt := state_t
+	var p := _park_pose(minf(tt, 17.0))
+	var q: Vector2 = p[0]
+	var h: Vector2 = p[1]
+	var to3 := func(v: Vector2) -> Vector3: return o + u * v.x + w * v.y
+	var hd3: Vector3 = (u * h.x + w * h.y).normalized()
+	var axle: Vector3 = to3.call(q)
+	var kp: Vector3 = axle + hd3 * Models.TRAILER_AXLE
+	var tr_yaw := atan2(-hd3.x, -hd3.z)
+	pv.tr_node.global_transform = Transform3D(Basis(Vector3.UP, tr_yaw), kp)
+	# الرأس: محوره الخلفي (الكلّاب) يمشي باتجاه حركته، فاتجاهه = اتجاه سرعة الكلّاب
+	var pn := _park_pose(minf(tt + 0.05, 17.0))
+	var qn: Vector2 = pn[0]
+	var hn: Vector2 = pn[1]
+	var hn3: Vector3 = (u * hn.x + w * hn.y).normalized()
+	var kp_n: Vector3 = to3.call(qn) + hn3 * Models.TRAILER_AXLE
+	var vel := kp_n - kp
+	var t_yaw: float = park_path[6]
+	if vel.length() > 0.004:
+		var vd := vel.normalized()
+		if p[2]:
+			vd = -vd
+		t_yaw = atan2(-vd.x, -vd.z)
+		park_path[6] = t_yaw
+	elif park_path[7] == 0.0:
+		t_yaw = tr_yaw
+	park_path[7] = 1.0
+	# حد أقصى للزاوية بين الرأس والمقطورة، وبالنهاية الرأس يتعدل ويه المقطورة
+	var art := clampf(wrapf(t_yaw - tr_yaw, -PI, PI), -1.0, 1.0) * (1.0 - smoothstep(15.5, 17.0, tt))
+	t_yaw = tr_yaw + art
+	var t_pos := kp - Basis(Vector3.UP, t_yaw) * Vector3(0, 0, -0.3)
 	pv.update(0.0, Transform3D(Basis(Vector3.UP, t_yaw), t_pos))
+	player.reverse = p[2]
+	if TGame.arg("parklog") != "" and state_t > 18.0:
+		get_tree().quit()
+	if TGame.arg("parklog") != "" and Engine.get_process_frames() % 30 == 0:
+		var rear_end: Vector3 = pv.tr_node.global_transform * Vector3(0, 0, Models.TRAILER_LEN)
+		print("PARK t=%.1f rev=%s q=(%.1f,%.1f) trailer_yaw=%.0f art=%.0f rear_w=%.1f rear_u=%.1f" % [state_t, str(p[2]), q.x, q.y, rad_to_deg(wrapf(tr_yaw - road.heading(dock.s), -PI, PI)), rad_to_deg(art), (rear_end - o).dot(w) - depot_end.dr, (rear_end - o).dot(u)])
 	audio.blink = fmod(state_t * 2.0, 1.0) < 0.5
-	if state_t > 7.0 and depot_end.forklift and not depot_end.forklift.active:
+	audio.rpm = 900.0 + (300.0 if state_t < 17.0 else 0.0)
+	audio.load = 0.3 if state_t < 17.0 else 0.0
+	if absf(state_t - 6.0) < 0.05:
+		audio.air_brake()
+		hud.say("ريوس... 🔙", 2.0)
+	if state_t > 17.2 and depot_end.forklift and not depot_end.forklift.active:
 		depot_end.forklift.active = true
 		audio.air_brake()
 		hud.say("الفورك لفت دا ينزّل الحمولة...", 3.0)
-	if state_t > 12.0 and state != "done":
+	if state_t > 22.0 and state != "done":
 		_finish_trip()
 
 
@@ -1131,7 +1266,11 @@ var _shot_done := false
 func _shot_tick() -> void:
 	if _shot_done:
 		return
-	if Time.get_ticks_msec() / 1000.0 > shot_time:
+	var tnow := Time.get_ticks_msec() / 1000.0
+	if TGame.arg("gtime") != "":
+		tnow = float(Engine.get_process_frames()) / float(maxi(Engine.physics_ticks_per_second, 1)) if Engine.max_fps == 0 else 0.0
+		tnow = state_t if state == "park" else -1.0
+	if tnow > shot_time:
 		_shot_done = true
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png(shot_path)
@@ -1172,6 +1311,36 @@ func _teleport_player_far() -> void:
 	player.scripted = false
 	pv.attached = true
 	pv.reset_trailer()
+
+
+## تشخيص: التريلة وين تمشي بالمخرج نسبة للتبليط
+func _ramp_diag() -> void:
+	await _wait(0.5)
+	_finish_coupling()
+	state = "drive"
+	await _wait(0.5)
+	_teleport(S_FUEL1 - 300.0, 2)
+	player.v = 18.0
+	player.try_take_exit()
+	var r: Dictionary = {}
+	for i in 60:
+		test_in.gas = 0.5 if player.v < 13.0 else 0.0
+		await _wait(0.5)
+		if r.is_empty() and not player.ramp.is_empty():
+			r = player.ramp
+		if r.is_empty():
+			continue
+		var ss := player.s
+		var head: Vector3 = pv.tractor.root.global_position
+		var rear: Vector3 = pv.tr_node.global_transform * Vector3(0, 0, Models.TRAILER_AXLE + 1.3)
+		var ph := road.project(head, ss)
+		var pr := road.project(rear, ss - 12.0)
+		var rd_h := road.ramp_d(r, ph.x)
+		var rd_r := road.ramp_d(r, pr.x)
+		print("DIAG s=%.0f lane=%d head_d=%.1f rampd=%.1f off=%.1f | rear_s=%.0f rear_d=%.1f rampd=%.1f off=%.1f v=%.1f onramp=%s" % [ss, player.ramp_lane, ph.y, rd_h, ph.y - rd_h, pr.x, pr.y, rd_r, pr.y - rd_r, player.v, str(not player.ramp.is_empty())])
+		if player.ramp.is_empty() and i > 10:
+			break
+	get_tree().quit()
 
 
 func _run_tests() -> void:
@@ -1298,7 +1467,8 @@ func _run_tests() -> void:
 		await get_tree().physics_frame
 		test_in.gas = 1.0
 	_check("checkpoint_passed", cp_state == "passed", cp_state)
-	# 7) مخالفة: عبور السيطرة بسرعة
+	# 7) مخالفة: عبور السيطرة بسرعة (بدون التوقف الآلي)
+	TGame.data.settings.auto_stop = false
 	_teleport(S_CP - 300.0, 2)
 	player.v = 20.0
 	cp_state = "none"
@@ -1320,6 +1490,7 @@ func _run_tests() -> void:
 		if c is Button:
 			(c as Button).pressed.emit()
 			break
+	TGame.data.settings.auto_stop = true
 	checkpoint.arm_open = 0.0
 	# 8) الصدمة ويه سيارة
 	_teleport(4200.0, 1)
@@ -1353,7 +1524,7 @@ func _run_tests() -> void:
 		test_in.gas = 0.5 if player.v < 10.0 and zone > 50.0 else (0.3 if player.v < 2.0 and zone > 4.0 else 0.0)
 		test_in.brake = 1.0 if zone < player.v * player.v / 5.0 + 2.0 else 0.0
 	_check("depot_exit_and_park", state == "park" or state == "done", "state=%s s=%.0f ramp=%s" % [state, player.s, player.ramp.get("id", "-")])
-	await _wait(13.0)
+	await _wait(24.0)
 	_check("delivery_paid", state == "done" and int(TGame.data.money) > money1, "money %d→%d" % [money1, int(TGame.data.money)])
 	# 10) المنافس يحتاج بانزين: ينزل للمحطة، يعبّي، ويرجع للطريق
 	if rival:
@@ -1396,7 +1567,7 @@ func _run_tests() -> void:
 	var start_lane := player.ramp_lane
 	player.request_lane(-1 if start_lane == 1 else 1)
 	await _wait(2.5)
-	var d1 := player.d - road.ramp_d(player.ramp, player.s) if not player.ramp.is_empty() else 0.0
+	var d1 := (player.d - road.ramp_d(player.ramp, player.s)) if not player.ramp.is_empty() else 0.0
 	_check("ramp_has_two_lanes", player.ramp_lane != start_lane and not player.ramp.is_empty() and absf(d1 - d0) > 3.2, "dd=%.1f lane=%d" % [d1 - d0, player.ramp_lane])
 	# 12) الحفظ والاسترجاع
 	TGame.data.money = 777777

@@ -86,12 +86,15 @@ func _road_strip(parent: Node3D, s_a: float, s_b: float) -> void:
 	var cols := [-half, -Road.edge_right(), -Road.MEDIAN, 0.0, Road.MEDIAN, Road.edge_right(), half]
 	var s := s_a
 	var rows: Array = []
-	while s <= s_b + 0.01:
+	while true:
 		var row: Array = []
 		for d in cols:
 			row.append([road.point(s, d) + Vector3(0, 0.03, 0), Vector2(d, s)])
 		rows.append(row)
-		s += Road.STEP * 2.0
+		if s >= s_b - 0.01:
+			break
+		# آخر صف بالضبط على نهاية القطعة (حتى ما يصير فراغ بين القطع)
+		s = minf(s + Road.STEP * 2.0, s_b)
 	for i in rows.size() - 1:
 		for j in cols.size() - 1:
 			var a = rows[i][j]
@@ -130,7 +133,7 @@ func _extrude(parent: Node3D, prof: Array, s_a: float, s_b: float, d0, m: Materi
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var s := s_a
 	var prev: Array = []
-	while s <= s_b + 0.01:
+	while true:
 		var dc: float = road.ramp_d(ramp, s) + float(d0) if not ramp.is_empty() else float(d0)
 		var c := road.point(s, 0.0)
 		var rgt := road.right(s)
@@ -148,7 +151,9 @@ func _extrude(parent: Node3D, prof: Array, s_a: float, s_b: float, d0, m: Materi
 				for v in [a, cc, b, b, cc, dd]:
 					st.add_vertex(v)
 		prev = cur
-		s += Road.STEP * 2.0
+		if s >= s_b - 0.01:
+			break
+		s = minf(s + Road.STEP * 2.0, s_b)
 	st.generate_normals()
 	var mi := MeshInstance3D.new()
 	mi.mesh = st.commit()
@@ -160,6 +165,87 @@ func _extrude(parent: Node3D, prof: Array, s_a: float, s_b: float, d0, m: Materi
 
 
 ## شارع المخرج: تبليط + رصيف (كربستون) على الجانبين بعد ما ينفصل
+static var _euc: Mesh
+
+
+## شجرة يوكالبتوز بطول 12 متر
+static func euc_mesh() -> Mesh:
+	if _euc:
+		return _euc
+	var m := Models.prop_mesh("eucalyptus")
+	if m == null:
+		return null
+	var ab := m.get_aabb()
+	var k := 12.0 / maxf(ab.size.y, 0.01)
+	var out := ArrayMesh.new()
+	for i in m.get_surface_count():
+		var arr := m.surface_get_arrays(i)
+		var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		for j in v.size():
+			v[j] = Vector3(v[j].x - (ab.position.x + ab.size.x * 0.5), v[j].y - ab.position.y, v[j].z - (ab.position.z + ab.size.z * 0.5)) * k
+		arr[Mesh.ARRAY_VERTEX] = v
+		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+		out.surface_set_material(i, m.surface_get_material(i))
+	_euc = out
+	return out
+
+
+static var _pads := {}
+
+
+## تبليط الساحات: أسفلت حقيقي بحبيبات وبقع (أو مقرنص فاتح)، مو لون مسطح
+static func pad_mat(col: Color) -> ShaderMaterial:
+	var key := col.to_html()
+	if _pads.has(key):
+		return _pads[key]
+	var sh := Shader.new()
+	sh.code = """shader_type spatial;
+#include "res://truck/shaders/noise.gdshaderinc"
+uniform vec3 base : source_color;
+varying vec3 wp;
+void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
+void fragment() {
+	float n = vnoise(wp.xz * 2.7) * 0.5 + vnoise(wp.xz * 0.3) * 0.5;
+	float g = vnoise(wp.xz * 19.0);
+	vec3 c = base * (0.8 + n * 0.3 + g * 0.14);
+	float oil = smoothstep(0.78, 0.9, vnoise(wp.xz * 0.12 + 3.0));
+	c *= 1.0 - oil * 0.25;
+	ALBEDO = c;
+	ROUGHNESS = 0.88;
+}"""
+	var m := ShaderMaterial.new()
+	m.shader = sh
+	# الأسفلت الغامق يصير رمادي مشمس مثل طرق العراق
+	var b := col
+	if col.r < 0.3 and absf(col.r - col.b) < 0.05:
+		b = Color(0.235, 0.228, 0.22)
+	m.set_shader_parameter("base", b)
+	_pads[key] = m
+	return m
+
+
+static var _gore: ShaderMaterial
+
+
+## أسفلت منطقة الفصل بخطوط بيضاء مائلة
+static func gore_mat() -> ShaderMaterial:
+	if _gore:
+		return _gore
+	var sh := Shader.new()
+	sh.code = """shader_type spatial;
+varying vec2 q;
+void vertex() { q = UV; }
+void fragment() {
+	float st = step(0.82, fract((q.y + q.x * 1.2) / 5.0));
+	vec3 asph = vec3(0.235, 0.228, 0.22);
+	ALBEDO = mix(asph, vec3(0.86), st);
+	ROUGHNESS = 0.85;
+}"""
+	_gore = ShaderMaterial.new()
+	_gore.shader = sh
+	return _gore
+
+
 func _ramp_strip(r: Dictionary) -> void:
 	var node := Node3D.new()
 	node.name = "ramp_" + r.id
@@ -193,6 +279,39 @@ func _ramp_strip(r: Dictionary) -> void:
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_vr(mi)
 	node.add_child(mi)
+	# منطقة الفصل (Gore) مبلطة بخطوط مائلة، حتى المقطورة ما تنزل للتراب وهي تلحك المخرج
+	var gst := SurfaceTool.new()
+	gst.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var gprev: Array = []
+	var gs: float = r.s_start
+	var gore_w := 12.0
+	while gs <= r.s_end:
+		var inner := road.ramp_d(r, gs) - hw
+		var outer := Road.edge_right() + Road.SHOULDER - 0.2
+		var w := inner - outer
+		var cur2: Array = []
+		if w > 0.05 and w < gore_w:
+			var c2 := road.point(gs, 0.0)
+			var rg := road.right(gs)
+			for dd in [outer, inner + 0.1]:
+				var p2: Vector3 = c2 + rg * dd
+				p2.y = road.center(gs).y + 0.04
+				cur2.append([p2, Vector2(dd, gs)])
+		if not gprev.is_empty() and not cur2.is_empty():
+			for v in [gprev[0], cur2[0], gprev[1], gprev[1], cur2[0], cur2[1]]:
+				gst.set_normal(Vector3.UP)
+				gst.set_uv(v[1])
+				gst.add_vertex(v[0])
+		gprev = cur2
+		gs += Road.STEP
+	var gm := gst.commit()
+	if gm and gm.get_surface_count() > 0:
+		var gmi := MeshInstance3D.new()
+		gmi.mesh = gm
+		gmi.material_override = gore_mat()
+		gmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_vr(gmi)
+		node.add_child(gmi)
 	# الرصيف يبدي بس بعد ما يبتعد شارع المخرج عن الطريق (منطقة الفصل)
 	var curb_m := Models.mat(Color(0.78, 0.76, 0.7), 0.0, 0.8)
 	var paint_m := Models.mat(Color(0.85, 0.75, 0.12), 0.0, 0.7)
@@ -200,7 +319,7 @@ func _ramp_strip(r: Dictionary) -> void:
 	var ss: float = r.s_start
 	while ss <= r.s_end:
 		var sep := road.ramp_d(r, ss) - Road.edge_right() - Road.RAMP_W * 0.5
-		var ok := sep > 3.0
+		var ok := sep > 12.0
 		if ok and sa < 0.0:
 			sa = ss
 		if (not ok or ss + Road.STEP > r.s_end) and sa >= 0.0:
@@ -277,7 +396,7 @@ func _terrain(parent: Node3D, s_a: float, s_b: float, side: float) -> void:
 	var rows: Array = []
 	var s := s_a
 	var step := 8.0 if not mobile else 12.0
-	while s <= s_b + 0.01:
+	while true:
 		var row: Array = []
 		for dd in cols:
 			var d: float = dd * side
@@ -285,7 +404,9 @@ func _terrain(parent: Node3D, s_a: float, s_b: float, side: float) -> void:
 			p.y = ground_y(s, d)
 			row.append([p, _zone_color(s, d)])
 		rows.append(row)
-		s += step
+		if s >= s_b - 0.01:
+			break
+		s = minf(s + step, s_b)
 	for i in rows.size() - 1:
 		for j in cols.size() - 1:
 			var a = rows[i][j]
@@ -543,6 +664,9 @@ func _props(parent: Node3D, s_a: float, s_b: float) -> void:
 	rng.seed = int(s_a) * 31 + 5
 	var palms: Array = []
 	var trees: Array = []
+	var trees2: Array = []
+	var trees3: Array = []
+	var eucs: Array = []
 	var apples: Array = []
 	var cliffs: Array = []
 	var adobes: Array = []
@@ -564,6 +688,17 @@ func _props(parent: Node3D, s_a: float, s_b: float) -> void:
 				p.y = ground_y(ss, d) - 0.1
 				var sc := rng.randf_range(0.75, 1.25)
 				palms.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(sc, sc * rng.randf_range(0.85, 1.2), sc)), p))
+			# صفوف أشجار اليوكالبتوز على جانب الطريق (مثل طرق العراق)
+			if z in ["farm", "grove", "city"] and biome in ["center", "south"] and int(s / 400.0) % 3 == 0:
+				for i in 2:
+					var de: float = side * rng.randf_range(34.0, 44.0)
+					var se := s + i * 20.0 + rng.randf_range(-2.0, 2.0)
+					if _blocked(se, de):
+						continue
+					var pe := road.point(se, de)
+					pe.y = ground_y(se, de) - 0.1
+					var sce := rng.randf_range(0.85, 1.2)
+					eucs.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(sce, sce, sce)), pe))
 			# بساتين تفاح بمزارع الشمال
 			if z == "farm" and biome in ["north", "mountain"]:
 				for i in int(4.0 * dens + rng.randf()):
@@ -593,7 +728,12 @@ func _props(parent: Node3D, s_a: float, s_b: float) -> void:
 				var pt := road.point(st2, dt2)
 				pt.y = ground_y(st2, dt2) - 0.1
 				var sct := rng.randf_range(2.2, 4.0)
-				trees.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(sct, sct, sct)), pt))
+				var pick := rng.randi() % 3
+				if pick == 0:
+					trees.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(sct, sct, sct)), pt))
+				else:
+					var sc6 := rng.randf_range(0.8, 1.25)
+					(trees2 if pick == 1 else trees3).append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(sc6, sc6, sc6)), pt))
 			var n_house: float = {"grove": 0.25, "farm": 0.35, "desert": 0.05, "city": 1.6, "marsh": 0.15, "hills": 0.3, "forest": 0.2}[z] * dens
 			if rng.randf() < n_house:
 				var d2: float = side * rng.randf_range(45.0, 260.0 if z != "city" else 160.0)
@@ -650,6 +790,15 @@ func _props(parent: Node3D, s_a: float, s_b: float) -> void:
 		var cm := Models.prop_mesh("cliff")
 		if cm:
 			_mm(parent, cm, cliffs, true, 1300.0)
+	for pair in [[trees2, "aspen"], [trees3, "cypress"]]:
+		if not (pair[0] as Array).is_empty():
+			var tm2 := Models.prop_mesh(pair[1])
+			if tm2:
+				_mm(parent, tm2, pair[0], true, 1000.0)
+	if not eucs.is_empty():
+		var em := euc_mesh()
+		if em:
+			_mm(parent, em, eucs, true, 1100.0)
 	if not apples.is_empty():
 		var am := Models.prop_mesh("apple_tree")
 		if am:
@@ -669,6 +818,12 @@ func _props(parent: Node3D, s_a: float, s_b: float) -> void:
 
 # ================================================================== اللوحات الإرشادية
 func sign(s: float, d: float, lines: Array, col := Color(0.05, 0.38, 0.2), w := 5.0, h := 2.4) -> Node3D:
+	# اللوحة دائماً برّا الكتف، وإذا أكو مخرج بنفس المكان تنحط ورا رصيفه
+	if d > 0.0:
+		d = maxf(d, Road.edge_right() + Road.SHOULDER + w * 0.5 + 1.8)
+		for r in road.ramps:
+			if s > r.s_start - 10.0 and s < r.s_end + 10.0 and (not r.from_side):
+				d = maxf(d, road.ramp_d(r, s) + Road.RAMP_W * 0.5 + w * 0.5 + 2.0)
 	var n := Node3D.new()
 	root.add_child(n)
 	var p := road.point(s, d)

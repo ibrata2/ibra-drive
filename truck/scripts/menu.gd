@@ -514,6 +514,7 @@ func show_settings() -> void:
 	_btn("وضع القيادة: " + TGame.STEER_NAMES[sm], func(): TGame.set_setting("steer_mode", (sm + 1) % 3); show_settings())
 	var gx: int = TGame.setting("gfx", 2)
 	_btn("الرسوم: " + ["منخفضة جداً", "منخفضة", "متوسطة", "عالية", "ألترا"][clampi(gx, 0, 4)], func(): TGame.set_setting("gfx", (gx + 1) % 5); show_settings())
+	_btn("التوقف الآلي بالسيطرة والمحطات: " + ("شغّال" if TGame.setting("auto_stop", true) else "طافي"), func(): TGame.set_setting("auto_stop", not TGame.setting("auto_stop", true)); show_settings())
 	_btn("اهتزاز الكاميرا: " + ("شغّال" if TGame.setting("shake", true) else "طافي"), func(): TGame.set_setting("shake", not TGame.setting("shake", true)); show_settings())
 	_btn("تأثير السرعة (FOV): " + ("شغّال" if TGame.setting("fov_fx", true) else "طافي"), func(): TGame.set_setting("fov_fx", not TGame.setting("fov_fx", true)); show_settings())
 	_btn("المرايا بالكابينة: " + ("شغّالة" if TGame.setting("mirrors", true) else "طافية"), func(): TGame.set_setting("mirrors", not TGame.setting("mirrors", true)); show_settings())

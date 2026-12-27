@@ -32,7 +32,7 @@ void fragment() {
 	// أسفلت: حبيبات + بقع + آثار تايرات أغمق بنص كل مسار
 	float n = vnoise(wpos.xz * 3.1) * 0.5 + vnoise(wpos.xz * 0.35) * 0.5;
 	float grain = vnoise(wpos.xz * 22.0);
-	vec3 asph = vec3(0.13, 0.13, 0.135) * (0.82 + n * 0.3 + grain * 0.12);
+	vec3 asph = vec3(0.235, 0.228, 0.22) * (0.8 + n * 0.32 + grain * 0.14);
 	float edge = median + lane_w * lanes;
 	float paint = 0.0;
 	vec3 pcol = vec3(0.92);

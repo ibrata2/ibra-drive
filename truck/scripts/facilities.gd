@@ -71,10 +71,7 @@ func _paved(s_a: float, s_b: float, d_a: float, d_b: float, col := Color(0.2, 0.
 		s += 4.0
 	var mi := MeshInstance3D.new()
 	mi.mesh = st.commit()
-	var m := StandardMaterial3D.new()
-	m.albedo_color = col
-	m.roughness = 0.85
-	mi.material_override = m
+	mi.material_override = WorldBuilder.pad_mat(col)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(mi)
 	# رصيف حوالين التبليط
@@ -130,7 +127,7 @@ func _ramp(id: String, kind: String, s_a: float, s_b: float, gap: float, t_in :=
 	if not side:
 		# لوحات العد التنازلي للمخرج 300 / 200 / 100 متر (مثل الطرق الحقيقية)
 		for k in [[300.0, "brake300"], [200.0, "brake200"], [100.0, "brake100"]]:
-			_prop(k[1], s_a - k[0], Road.edge_right() + Road.SHOULDER + 1.2, PI, 1.0)
+			_prop(k[1], s_a - k[0], Road.edge_right() + Road.SHOULDER + 2.6, PI, 1.0)
 	var extra := 60.0 if kind != "depot_in" and kind != "depot_out" else 70.0
 	var sa := s_a - (140.0 if side else 0.0)
 	var sb := s_b + (150.0 if not rejoin else 0.0)
@@ -141,12 +138,12 @@ func _ramp(id: String, kind: String, s_a: float, s_b: float, gap: float, t_in :=
 # ================================================================== محطة البانزين
 func fuel_station(id: String, s_a: float, name: String) -> Dictionary:
 	_begin()
-	var r := _ramp(id, "fuel", s_a, s_a + 520.0, 34.0)
+	var r := _ramp(id, "fuel", s_a, s_a + 640.0, 34.0, 140.0, 260.0)
 	var mid := s_a + 260.0
 	var dr := road.ramp_d(r, mid)
 	var f := {"type": "fuel", "id": id, "ramp": r, "bay": [mid - 14.0, mid + 10.0], "name": name}
 	# التبليط وجزر المضخات
-	_paved(mid - 70.0, mid + 70.0, dr - 12.0, dr + 26.0)
+	_paved(mid - 120.0, mid + 120.0, dr - 12.0, dr + 26.0)
 	var can := Node3D.new()
 	_place(can, mid, dr)
 	# المظلة على أعمدة مع إضاءة قوية
@@ -221,11 +218,11 @@ func fuel_station(id: String, s_a: float, name: String) -> Dictionary:
 # ================================================================== الاستراحة والمطعم
 func rest_stop(id: String, s_a: float) -> Dictionary:
 	_begin()
-	var r := _ramp(id, "rest", s_a, s_a + 620.0, 46.0)
+	var r := _ramp(id, "rest", s_a, s_a + 760.0, 46.0, 140.0, 280.0)
 	var mid := s_a + 310.0
 	var dr := road.ramp_d(r, mid)
 	var f := {"type": "rest", "id": id, "ramp": r, "bay": [mid - 18.0, mid + 18.0], "name": "استراحة ومطعم الطريق"}
-	_paved(mid - 110.0, mid + 110.0, dr - 10.0, dr + 34.0, Color(0.2, 0.2, 0.21))
+	_paved(mid - 150.0, mid + 150.0, dr - 10.0, dr + 34.0, Color(0.2, 0.2, 0.21))
 	# مقرنص قدام المطعم
 	_paved(mid - 30.0, mid + 30.0, dr + 34.0, dr + 46.0, Color(0.62, 0.55, 0.45), 0.08, false)
 	# مواقف التريلات مخططة بزاوية
@@ -555,14 +552,33 @@ func scenery(biome: String, s_fuel_old: float, s_works: Array, s_city: float) ->
 			_prop("sawhorse", sw - 10.0 + i * 9.0, Road.edge_right() + Road.SHOULDER + 1.6, 0.0, 1.0)
 		wb.sign(sw - 220.0, Road.edge_right() + 4.0, [["⚠ أعمال طرق", 120], ["خفف السرعة", 90]], Color(0.85, 0.45, 0.05), 4.6, 2.2)
 	_prop("abandoned_warehouse", s_city, Road.edge_right() + 95.0, -PI / 2, 1.0)
+	# جملونات بالمنطقة الصناعية قرب المدن
+	for k in 4:
+		var hs: float = [700.0, 1100.0, s_city + 200.0, s_city - 500.0][k]
+		var hd: float = (Road.edge_right() + 70.0 + k * 12.0) * (-1.0 if k % 2 == 0 else 1.0)
+		_prop("hangar", hs, hd, PI / 2 if hd < 0.0 else -PI / 2, 1.0)
+	# محطة وقود قديمة ثانية بالطريق الطويل
+	if biome in ["desert", "south", "north"]:
+		_prop("abandoned_fuel_station", s_fuel_old + 5600.0, -(Road.edge_right() + 52.0), PI / 2, 1.0)
 	# بالمدينة: عمارات سكنية ولوحات إعلانات
 	for k in 5:
 		_prop("apartment", 500.0 + k * 210.0, (Road.edge_right() + 110.0 + (k % 2) * 40.0) * (1.0 if k % 3 != 1 else -1.0), -PI / 2 if k % 3 != 1 else PI / 2, 1.0)
-	for k in 3:
-		var bs: float = [1300.0, 7900.0, s_city - 300.0][k]
-		var bb := _prop("billboard", bs, Road.edge_right() + 26.0, -PI / 2, 1.0)
+	# لوحات إعلانات عراقية (شركات اتصالات ومولات حسب المدينة)
+	var ads := ["ad_asiacell", "ad_zain", "ad_ibra", "ad_korek", "ad_watani", "ad_tea", "ad_garage"]
+	match city:
+		"بغداد", "الحلة", "الكوت":
+			ads.append_array(["ad_iraqmall", "ad_baghdadmall", "ad_mansourmall"])
+		"أربيل", "السليمانية", "الموصل":
+			ads.append("ad_familymall")
+		"البصرة", "الناصرية", "العمارة":
+			ads.append("ad_basrats")
+	ads.shuffle()
+	var bpos := [1300.0, 2600.0, 5000.0, 7900.0, 10600.0, s_city - 300.0]
+	for k in bpos.size():
+		var side := 1.0 if k % 3 != 2 else -1.0
+		var bb := _prop("billboard", bpos[k], side * (Road.edge_right() + 28.0), -PI / 2 * side, 1.0)
 		if bb:
-			_ad(bb, k)
+			_ad(bb, ads[k % ads.size()])
 	if biome in ["desert", "south"]:
 		# بقايا قاطرة محروكة بالبادية
 		_prop("burnt_cab", s_fuel_old + 2300.0, -(Road.edge_right() + 45.0), 0.8, 1.0)
@@ -574,13 +590,10 @@ func scenery(biome: String, s_fuel_old: float, s_works: Array, s_city: float) ->
 	_end()
 
 
-const ADS := ["ad_ibra", "ad_tea", "ad_garage"]
-
-
 ## إعلان على اللوحة (صورة جاهزة) — يتحط على وجه اللوحة باتجاه الطريق
-func _ad(bb: Node3D, i: int) -> void:
+func _ad(bb: Node3D, ad: String) -> void:
 	var ab := Models._aabb(bb, Transform3D.IDENTITY)
-	var tex: Texture2D = load("res://truck/murals/%s.jpg" % ADS[i % ADS.size()]) if ResourceLoader.exists("res://truck/murals/%s.jpg" % ADS[i % ADS.size()]) else null
+	var tex: Texture2D = load("res://truck/murals/%s.jpg" % ad) if ResourceLoader.exists("res://truck/murals/%s.jpg" % ad) else null
 	if tex == null:
 		return
 	var q := MeshInstance3D.new()
