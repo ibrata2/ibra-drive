@@ -19,17 +19,17 @@ const SEG := 64.0        # طول قطعة الإسفلت
 # شكل الطبيعة لكل منطقة
 const REGIONS := {
 	"south": {"amp": 1.6, "freq": 0.012, "dunes": 0.0, "g1": Color(0.78, 0.66, 0.47), "g2": Color(0.55, 0.55, 0.32), "rock": Color(0.6, 0.52, 0.4),
-		"props": [["palm", 34], ["dry_bush", 14], ["grass_dry", 120], ["house", 1], ["wreck", 0.3], ["mudhif", 0.2]], "grove": 0.15, "biome": "farm"},
+		"props": [["g_canisters", 1.5], ["g_wheel", 1.0], ["g_pallets", 0.6], ["g_adobe", 0.4], ["g_oilpump", 0.3], ["g_euc", 1.5], ["palm", 34], ["dry_bush", 14], ["grass_dry", 120], ["house", 1], ["wreck", 0.3], ["mudhif", 0.2]], "grove": 0.15, "biome": "farm"},
 	"marsh": {"amp": 2.6, "freq": 0.02, "dunes": 0.0, "g1": Color(0.48, 0.47, 0.32), "g2": Color(0.42, 0.52, 0.3), "rock": Color(0.45, 0.42, 0.32),
-		"props": [["reed", 380], ["palm", 10], ["boat", 1.2], ["mudhif", 0.6], ["grass", 120]], "grove": 0.3, "biome": "marsh", "water": true},
+		"props": [["g_canisters", 0.5], ["g_wheel", 0.3], ["reed", 380], ["palm", 10], ["boat", 1.2], ["mudhif", 0.6], ["grass", 120]], "grove": 0.3, "biome": "marsh", "water": true},
 	"middle": {"amp": 1.4, "freq": 0.01, "dunes": 0.0, "g1": Color(0.5, 0.42, 0.28), "g2": Color(0.42, 0.55, 0.26), "rock": Color(0.5, 0.45, 0.36),
-		"props": [["palm", 42], ["tree", 6], ["grass", 200], ["house", 1.2], ["hay", 1.5], ["wall", 1]], "grove": -0.05, "fields": true, "biome": "farm"},
+		"props": [["g_canisters", 1.2], ["g_wheel", 0.8], ["g_pallets", 0.8], ["g_adobe", 0.5], ["g_generator", 0.3], ["g_euc", 2.0], ["palm", 42], ["tree", 6], ["grass", 200], ["house", 1.2], ["hay", 1.5], ["wall", 1]], "grove": -0.05, "fields": true, "biome": "farm"},
 	"desert": {"amp": 5.0, "freq": 0.009, "dunes": 1.0, "g1": Color(0.86, 0.7, 0.47), "g2": Color(0.93, 0.8, 0.58), "rock": Color(0.75, 0.58, 0.4),
-		"props": [["dry_bush", 22], ["dune_grass", 160], ["rock", 6], ["tent", 0.35], ["wreck", 0.25], ["dead_tree", 2]], "grove": 2.0, "biome": "desert"},
+		"props": [["g_rocks", 4.0], ["g_wheel", 1.2], ["g_canisters", 1.5], ["g_barrel", 0.8], ["g_oilpump", 0.5], ["g_wreck", 0.15], ["g_burnt", 0.1], ["dry_bush", 22], ["dune_grass", 160], ["rock", 6], ["tent", 0.35], ["wreck", 0.25], ["dead_tree", 2]], "grove": 2.0, "biome": "desert"},
 	"north": {"amp": 9.0, "freq": 0.006, "dunes": 0.0, "g1": Color(0.66, 0.6, 0.4), "g2": Color(0.5, 0.56, 0.3), "rock": Color(0.55, 0.5, 0.42),
-		"props": [["grass_dry", 260], ["rock", 9], ["bush", 12], ["house", 0.5], ["tree", 2]], "grove": 2.0, "biome": "savanna"},
+		"props": [["g_rocks", 3.0], ["g_apple", 2.0], ["g_wheel", 0.5], ["g_canisters", 0.6], ["grass_dry", 260], ["rock", 9], ["bush", 12], ["house", 0.5], ["tree", 2]], "grove": 2.0, "biome": "savanna"},
 	"kurd": {"amp": 26.0, "freq": 0.006, "dunes": 0.0, "g1": Color(0.36, 0.47, 0.25), "g2": Color(0.5, 0.52, 0.4), "rock": Color(0.5, 0.48, 0.44),
-		"props": [["pine", 30], ["rock", 18], ["grass", 220], ["cabin", 0.4], ["bush", 14]], "grove": 2.0, "biome": "mountains", "mountain": true},
+		"props": [["g_rocks", 4.0], ["g_aspen", 4.0], ["g_cypress", 3.0], ["g_cliff", 0.8], ["pine", 30], ["rock", 18], ["grass", 220], ["cabin", 0.4], ["bush", 14]], "grove": 2.0, "biome": "mountains", "mountain": true},
 }
 
 var spec: Dictionary = {}
@@ -937,6 +937,17 @@ void fragment() {
 	kinds["lamp"] = true
 	kinds["tires"] = true
 	kinds["crates"] = true
+	# موديلات حقيقية من مكتبتك (تايرات، جلكانات، طبليات، براميل، مضخات نفط، بيوت طين، سيارات متروكة، أشجار)
+	const GMAP := {"g_canisters": "canisters", "g_wheel": "wheel_lo", "g_pallets": "pallets", "g_adobe": "adobe_house", "g_oilpump": "oil_pump",
+		"g_generator": "st_generator", "g_rocks": "rocks_set_lo", "g_barrel": "barrel_03", "g_wreck": "wreck_e30", "g_burnt": "burnt_cab",
+		"g_apple": "apple_tree", "g_aspen": "aspen", "g_cypress": "cypress", "g_cliff": "cliff", "g_euc": "eucalyptus"}
+	for gk in GMAP:
+		if kinds.has(gk):
+			kinds.erase(gk)
+			var gm: Mesh = WorldBuilder.euc_mesh() if gk == "g_euc" else WorldBuilder.sized_mesh(GMAP[gk])
+			if gm != null:
+				prop_meshes[gk] = [gm]
+				prop_mats[gk] = null
 	for kind in kinds:
 		var vars := 3 if kind in ["tree", "grass", "bush"] else 1
 		var arr: Array = []
@@ -1182,6 +1193,10 @@ func _gen_tile(key: Vector2i) -> Dictionary:
 					basis = Basis(Vector3.UP, road_yaw(ru.x) + (trng.randi() % 4) * PI / 2.0)
 				else:
 					basis = basis.scaled(Vector3(sc, sc, sc))
+				if kind == "g_wheel":
+					# تاير قديم مرمي على جنبه
+					list.append(Transform3D(Basis(Vector3.UP, trng.randf() * TAU) * Basis(Vector3.FORWARD, PI / 2), Vector3(x, h + 0.12, z)))
+					continue
 				list.append(Transform3D(basis, Vector3(x, h - (0.05 if grassy else 0.25), z)))
 			if not list.is_empty():
 				props[kind] = list

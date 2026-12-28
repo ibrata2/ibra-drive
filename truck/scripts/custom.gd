@@ -59,12 +59,15 @@ const PARTS := {
 		{"id": "pearl", "name": "أبيض لؤلؤي", "price": 250000, "col": [0.95, 0.93, 0.98], "metal": 0.8},
 		{"id": "gold", "name": "ذهبي", "price": 600000, "col": [1.0, 0.72, 0.22], "metal": 1.0},
 		{"id": "chrome", "name": "كروم مراية", "price": 900000, "col": [0.92, 0.92, 0.95], "metal": 1.0},
+		{"id": "babylon", "name": "أزرق بابلي لماع", "price": 0, "gift": 4, "col": [0.06, 0.2, 0.62], "metal": 0.7},
+		{"id": "legend", "name": "أحمر الأسطورة (كاندي)", "price": 0, "gift": 11, "col": [0.55, 0.02, 0.04], "metal": 0.85},
 	],
 	"trailer": [
 		{"id": "white", "name": "مقطورة بيضاء", "price": 0, "desc": "", "col": [0.92, 0.92, 0.9], "metal": 0.2},
 		{"id": "steel", "name": "مقطورة ستانلس لماعة", "price": 500000, "desc": "مثل تريلات الديكوترا", "col": [0.85, 0.87, 0.9], "metal": 1.0},
 		{"id": "gold", "name": "مقطورة ذهبية", "price": 1500000, "desc": "تلفت الأنظار", "col": [1.0, 0.75, 0.3], "metal": 1.0},
 		{"id": "black", "name": "مقطورة سودة", "price": 300000, "desc": "", "col": [0.06, 0.06, 0.07], "metal": 0.5},
+		{"id": "mirror", "name": "مقطورة كروم مراية", "price": 0, "gift": 9, "desc": "تلمع مثل المراية", "col": [0.95, 0.95, 0.97], "metal": 1.0},
 	],
 	"mural": [
 		{"id": "none", "name": "بدون رسم", "price": 0},
@@ -78,6 +81,9 @@ const PARTS := {
 		{"id": "night", "name": "ليل الصحراء والجمال", "price": 240000},
 		{"id": "arabesque", "name": "زخارف عربية", "price": 260000},
 		{"id": "speed", "name": "ملك الطرق السريعة", "price": 400000},
+		{"id": "goldpalm", "name": "عراق الذهب (نخيل ذهبي)", "price": 0, "gift": 1},
+		{"id": "malwiya", "name": "ملوية سامراء", "price": 0, "gift": 6},
+		{"id": "father", "name": "على خطى أبوي", "price": 0, "gift": 11, "desc": "رسمة تريلة أبوك"},
 		{"id": "custom", "name": "صورتك أنت (من جهازك)", "price": 500000, "desc": "اختار أي صورة وتنطبع على جوانب المقطورة"},
 	],
 	"bumper": [
@@ -105,6 +111,7 @@ const PARTS := {
 		{"id": "pink", "name": "مصابيح وردية", "price": 120000, "col": [1.0, 0.25, 0.7]},
 		{"id": "amber", "name": "مصابيح كهرمانية", "price": 120000, "col": [1.0, 0.6, 0.1]},
 		{"id": "rainbow", "name": "مصابيح قوس قزح", "price": 450000, "col": [1.0, 1.0, 1.0], "rainbow": true},
+		{"id": "golden", "name": "مصابيح ذهبية", "price": 0, "gift": 7, "col": [1.0, 0.78, 0.3]},
 	],
 	"led": [
 		{"id": "p1", "name": "نقشة: تلألؤ", "price": 0, "pattern": 1},
@@ -154,6 +161,15 @@ static func data() -> Dictionary:
 			d.owned[k] = df.owned[k]
 		if not d.equip.has(k):
 			d.equip[k] = df.equip[k]
+	# هدايا الفصول اللي عبرتها قبل هالتحديث
+	var done := int(d.get("gifts_done", 0))
+	var ch := mini(int(TGame.data.get("chapter", 0)), GIFTS.size())
+	while done < ch:
+		for g in GIFTS[done]:
+			if d.owned.has(g[0]) and not g[1] in d.owned[g[0]]:
+				d.owned[g[0]].append(g[1])
+		done += 1
+	d["gifts_done"] = maxi(done, int(d.get("gifts_done", 0)))
 	return d
 
 
@@ -176,6 +192,45 @@ static func has_eq(cat: String, id: String) -> bool:
 	return (id in e) if e is Array else str(e) == id
 
 
+## هدايا القصة: كل فصل تعبره ينطيك أشياء ببلاش، وبعضها ما ينباع بالمحل أبداً
+const GIFTS := [
+	[["mural", "goldpalm"], ["interior", "flowers"]],
+	[["lamps", "amber"], ["horn", "air"]],
+	[["neon", "side"], ["visor", "lamps"]],
+	[["paint", "babylon"], ["interior", "curtain"]],
+	[["bumper", "chrome"], ["led", "p2"]],
+	[["mural", "malwiya"], ["tires", "t1"]],
+	[["lamps", "golden"], ["neon", "under"]],
+	[["visor", "stars"], ["interior", "fur"]],
+	[["trailer", "mirror"], ["led", "p3"]],
+	[["bumper", "big"], ["horn", "heavy"]],
+	[["mural", "father"], ["paint", "legend"]],
+	[["visor", "king"], ["neon", "full"], ["horn", "song"]],
+]
+
+
+## يعطي هدايا الفصل ci (يبدي من 0) ويرجع قائمة [فئة، رقم] الجديدة
+static func give_gifts(ci: int) -> Array:
+	var out: Array = []
+	if ci < 0 or ci >= GIFTS.size():
+		return out
+	data()["gifts_done"] = maxi(int(data().get("gifts_done", 0)), ci + 1)
+	for g in GIFTS[ci]:
+		if part(g[0], g[1]).is_empty():
+			continue
+		if not owns(g[0], g[1]):
+			data().owned[g[0]].append(g[1])
+			out.append(g)
+	return out
+
+
+static func gift_names(list: Array) -> String:
+	var names: Array = []
+	for g in list:
+		names.append(str(part(g[0], g[1]).get("name", g[1])))
+	return "، ".join(names)
+
+
 static func owns(cat: String, id: String) -> bool:
 	return id in data().owned.get(cat, [])
 
@@ -185,6 +240,8 @@ static func buy(cat: String, id: String) -> String:
 	if owns(cat, id):
 		return ""
 	var p := part(cat, id)
+	if p.has("gift"):
+		return "هذي هدية: تنفتح من تعبر الفصل %d بالقصة" % int(p.gift)
 	if int(TGame.data.money) < int(p.price):
 		return "فلوسك ما تكفي (تحتاج %s)" % TGame.money_str(int(p.price))
 	TGame.data.money = int(TGame.data.money) - int(p.price)

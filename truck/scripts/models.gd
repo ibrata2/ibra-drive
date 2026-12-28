@@ -144,7 +144,15 @@ static func prop_mesh(name: String) -> Mesh:
 						nn[k] = (xf.basis * nn[k]).normalized()
 					arr[Mesh.ARRAY_NORMAL] = nn
 				arr[Mesh.ARRAY_TANGENT] = null
+				# الموديلات المربوطة بعظام: نشيل بيانات العظام لأن القطعة ثابتة
+				arr[Mesh.ARRAY_BONES] = null
+				arr[Mesh.ARRAY_WEIGHTS] = null
+				for ca in [Mesh.ARRAY_CUSTOM0, Mesh.ARRAY_CUSTOM1, Mesh.ARRAY_CUSTOM2, Mesh.ARRAY_CUSTOM3]:
+					arr[ca] = null
+				var before := out.get_surface_count()
 				out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+				if out.get_surface_count() == before:
+					continue
 				var mt := (c as MeshInstance3D).get_surface_override_material(i)
 				out.surface_set_material(out.get_surface_count() - 1, mt if mt else m.surface_get_material(i))
 		for ch in c.get_children():
@@ -504,7 +512,7 @@ const CAR_TYPES := {
 	"kia_bus": {"len": 5.3, "w": 1.9, "h": 2.2, "v": 0.85},
 	"coaster": {"len": 7.0, "w": 2.1, "h": 2.7, "v": 0.8},
 	"kia_cargo": {"len": 5.2, "w": 1.9, "h": 2.3, "v": 0.75},
-	"oil_tanker": {"len": 9.5, "w": 2.4, "h": 3.2, "v": 0.7},
+	"oil_tanker": {"len": 18.5, "w": 2.55, "h": 3.8, "v": 0.7},
 	"police": {"len": 5.2, "w": 1.9, "h": 1.85, "v": 1.1},
 	"explorer": {"len": 7.2, "w": 2.4, "h": 3.0, "v": 0.8},
 	"monster": {"len": 5.0, "w": 2.6, "h": 2.8, "v": 0.9},
@@ -526,7 +534,7 @@ const CAR_GLB := {
 	"kia_bus": ["car_minibus"],
 	"coaster": ["car_minibus"],
 	"kia_cargo": ["V03"],
-	"police": ["D01"],
+	"police": ["police_raptor"],
 	"explorer": ["D06"], "monster": ["D07"], "buggy": ["D02"], "stuta": ["V02"], "lorry": ["car_truck"],
 	"ambulance": ["ambulance"], "classic": ["oldsmobile", "classic_coupe"], "muscle": ["muscle_car"],
 }
@@ -534,6 +542,12 @@ const CAR_NW := {"D01": [0.42, -1.45, 1.55, 0.86], "D02": [0.4, -1.2, 1.15, 0.8]
 	"D06": [0.55, -2.4, 2.1, 1.0], "D07": [0.85, -1.5, 1.5, 1.1]}
 static var _car_pick := 0
 ## التصاميم اللي طولها على العرض: 1 أو -1 حسب جهة الواجهة
+## الطول الحقيقي لكل تصميم (متر) — مقاس من الموديل حتى العرض والارتفاع والتايرات تطلع صح نسبة للمسار 3.6 م
+const CAR_LEN := {"pack_compact": 4.0, "pack_hatchback": 4.25, "pack_sedan": 4.7, "pack_wagon": 4.6, "pack_coupe": 4.4, "pack_suv": 5.0,
+	"pack_offroad": 4.3, "pack_minivan": 4.8, "pack_pickup": 5.3, "A01": 4.6, "D04": 4.5, "car_suv": 4.6, "gclass": 4.7, "V03": 4.8,
+	"D06": 6.8, "car_truck": 6.2, "car_minibus": 6.4, "police_raptor": 5.9, "car_taxi": 4.3, "V04": 4.3, "bmw_e30": 4.33, "bmw_e36": 4.43,
+	"bmw_g80": 4.79, "bmw_e34": 4.72, "oldsmobile": 5.2, "muscle_car": 4.8, "classic_coupe": 4.7, "A06": 4.8, "A04": 4.7}
+const CAR_FLIP := ["pack_sedan", "pack_coupe", "pack_suv", "pack_offroad", "pack_pickup"]
 const CAR_SIDE := {"oldsmobile": PI, "pack_compact": -PI / 2, "pack_hatchback": -PI / 2, "pack_wagon": PI, "pack_coupe": -PI / 2, "pack_suv": -PI / 2, "pack_offroad": -PI / 2, "pack_minivan": -PI / 2, "pack_pickup": PI, "D06": PI / 2}
 
 
@@ -552,8 +566,13 @@ static func _car_glb(kind: String, L: float, W: float) -> Dictionary:
 	# بعض موديلات الباكيت مايلة بزاوية: نعدلها حتى طولها يصير على خط السير
 	if code.begins_with("pack_"):
 		g.rotation.y += _yaw_fix(g)
+	# هذني واجهتها كانت للخلف (الضوء الأحمر كان قدام)
+	if code in CAR_FLIP:
+		g.rotation.y += PI
+	_drop_flat(g)
+	L = float(CAR_LEN.get(code, L))
 	var f := fit_glb(g, L, -L * 0.5, false)
-	var res := {"node": f, "code": code}
+	var res := {"node": f, "code": code, "len": L}
 	if CAR_NW.has(code):
 		var nw: Array = CAR_NW[code]
 		var wr: float = nw[0] * L / 4.6 if code != "D07" else nw[0]
@@ -616,6 +635,77 @@ static func _yaw_fix(g: Node3D) -> float:
 	return fix
 
 
+## نشيل اللوحات المسطحة اللي جوة بعض الموديلات (مثل لوحة الاسم تحت الأولدزموبيل) لأنها تخرب القياس
+static func _drop_flat(g: Node) -> void:
+	for c in g.find_children("*", "MeshInstance3D", true, false):
+		var mi := c as MeshInstance3D
+		if mi.mesh == null:
+			continue
+		var a := mi.mesh.get_aabb().size
+		var big := maxf(a.x, maxf(a.y, a.z))
+		var small := minf(a.x, minf(a.y, a.z))
+		if big > 0.0 and small / big < 0.004 and mi.mesh.get_surface_count() == 1:
+			var v: PackedVector3Array = mi.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+			if v.size() <= 8:
+				mi.get_parent().remove_child(mi)
+				mi.free()
+
+
+static var _lamp_cache := {}
+
+
+## مكان الضوء الخلفي والسقف من نقاط جسم السيارة نفسها (مو من أرقام ثابتة) حتى يلزك عليها
+static func _body_marks(code: String, node: Node3D) -> Dictionary:
+	if _lamp_cache.has(code):
+		return _lamp_cache[code]
+	var pts: Array = []
+	var stack: Array = [[node, Transform3D.IDENTITY]]
+	while not stack.is_empty():
+		var it: Array = stack.pop_back()
+		var n: Node = it[0]
+		var xf: Transform3D = it[1]
+		if n is MeshInstance3D and (n as MeshInstance3D).mesh and n.is_queued_for_deletion() == false:
+			var m: Mesh = (n as MeshInstance3D).mesh
+			for si in m.get_surface_count():
+				var v: PackedVector3Array = m.surface_get_arrays(si)[Mesh.ARRAY_VERTEX]
+				var step := maxi(1, v.size() / 3000)
+				for k in range(0, v.size(), step):
+					pts.append(xf * v[k])
+		for c in n.get_children():
+			if c is Node3D:
+				stack.append([c, xf * (c as Node3D).transform])
+	var ab := _aabb(node, Transform3D.IDENTITY)
+	var W := ab.size.x
+	var H := ab.size.y
+	var x0 := ab.position.x + W * 0.5
+	var y0 := ab.position.y
+	var best := [Vector3(-INF, 0, -INF), Vector3(-INF, 0, -INF)]
+	var top := -INF
+	for p in pts:
+		var hy: float = (p.y - y0) / maxf(H, 0.01)
+		if hy > 0.33 and hy < 0.72:
+			for si in 2:
+				var sx := -1.0 if si == 0 else 1.0
+				var ax: float = (p.x - x0) * sx
+				if ax > W * 0.22 and ax < W * 0.45 and p.z > best[si].z:
+					best[si] = p
+		top = maxf(top, p.y)
+	var roof := Vector3(x0, top, 0)
+	var n_roof := 0
+	var zsum := 0.0
+	var zfront := INF
+	for p in pts:
+		if p.y > top - 0.12 and absf(p.x - x0) < W * 0.3:
+			zsum += p.z
+			n_roof += 1
+			zfront = minf(zfront, p.z)
+	if n_roof > 0:
+		roof.z = zsum / n_roof
+	var res := {"rear": best, "roof": roof, "roof_front": zfront if zfront < INF else roof.z, "W": W, "H": H, "L": ab.size.z}
+	_lamp_cache[code] = res
+	return res
+
+
 static func car(kind: String, col := Color.WHITE) -> Dictionary:
 	var t: Dictionary = CAR_TYPES[kind]
 	var root := Node3D.new()
@@ -626,25 +716,49 @@ static func car(kind: String, col := Color.WHITE) -> Dictionary:
 	var res := {"root": root, "wheels": [], "brake": [], "siren": [], "len": L, "w": W}
 	var dark := mat(Color(0.06, 0.06, 0.07), 0.2, 0.6)
 	var r := 0.34 if L < 6.0 else 0.48
+	if kind == "oil_tanker":
+		# صهريج حقيقي بالشارع: قاطرة من تصاميمك + مقطورة الصهريج الستانلس
+		_car_pick += 1
+		var tk := tractor(col, [5, 6, 7][_car_pick % 3])
+		var tr := trailer("tanker")
+		var combo := Node3D.new()
+		combo.add_child(tk.root)
+		tr.root.position = Vector3(0, 0, -0.3)
+		combo.add_child(tr.root)
+		var cab := _aabb(combo, Transform3D.IDENTITY)
+		combo.position.z = -(cab.position.z + cab.size.z * 0.5)
+		root.add_child(combo)
+		res.len = cab.size.z
+		res.w = cab.size.x
+		res.glb = "tanker_combo"
+		var back := cab.position.z + cab.size.z + combo.position.z
+		for sx in [-1.0, 1.0]:
+			res.brake.append(box(root, Vector3(0.26, 0.12, 0.03), Vector3(sx * 1.05, 1.0, back - 0.05), mat(Color(0.6, 0.04, 0.03), 0, 0.3, 0.3)))
+		merge(root, res.brake)
+		return res
 	var gl := _car_glb(kind, L, W)
 	if not gl.is_empty():
 		root.add_child(gl.node)
 		res.glb = gl.code
+		var mk := _body_marks(str(gl.code), gl.node)
 		if kind == "ambulance":
-			var ra := box(root, Vector3(0.5, 0.12, 0.25), Vector3(-0.3, H + 0.06, -L * 0.3), mat(Color(1, 0.1, 0.1), 0, 0.3, 0.0))
-			var ba := box(root, Vector3(0.5, 0.12, 0.25), Vector3(0.3, H + 0.06, -L * 0.3), mat(Color(0.1, 0.3, 1), 0, 0.3, 0.0))
+			var ry: float = mk.roof.y
+			var ra := box(root, Vector3(0.5, 0.12, 0.25), Vector3(-0.3, ry + 0.04, mk.roof_front + 0.2), mat(Color(1, 0.1, 0.1), 0, 0.3, 0.0))
+			var ba := box(root, Vector3(0.5, 0.12, 0.25), Vector3(0.3, ry + 0.04, mk.roof_front + 0.2), mat(Color(0.1, 0.3, 1), 0, 0.3, 0.0))
 			res.siren = [ra, ba]
+		res.len = mk.L
+		res.w = mk.W
 		if kind == "police":
-			var blue := mat(Color(0.05, 0.2, 0.65), 0.3, 0.4)
-			for sx in [-1.0, 1.0]:
-				box(root, Vector3(0.02, 0.2, L * 0.8), Vector3(sx * (W * 0.5 + 0.02), 0.9, 0), blue)
-				label(root, "شرطة", Vector3(sx * (W * 0.5 + 0.04), 1.12, 0.2), 80, Color(0.05, 0.2, 0.65), Vector3(0, PI / 2 * sx, 0), 0.01)
-			box(root, Vector3(1.2, 0.14, 0.3), Vector3(0, H + 0.05, 0.0), dark)
-			var rl2 := box(root, Vector3(0.55, 0.13, 0.28), Vector3(-0.3, H + 0.12, 0.0), mat(Color(1, 0.1, 0.1), 0, 0.3, 0.0))
-			var bl2 := box(root, Vector3(0.55, 0.13, 0.28), Vector3(0.3, H + 0.12, 0.0), mat(Color(0.1, 0.3, 1), 0, 0.3, 0.0))
+			# الرابتر بيه بار أضواء: نخلي الأحمر والأزرق يلمعون فوكه بالضبط
+			var rp: Vector3 = mk.roof
+			var rl2 := box(root, Vector3(0.42, 0.09, 0.2), Vector3(rp.x - 0.26, rp.y - 0.02, rp.z), mat(Color(1, 0.1, 0.1), 0, 0.3, 0.0))
+			var bl2 := box(root, Vector3(0.42, 0.09, 0.2), Vector3(rp.x + 0.26, rp.y - 0.02, rp.z), mat(Color(0.1, 0.3, 1), 0, 0.3, 0.0))
 			res.siren = [rl2, bl2]
-		for sx in [-1.0, 1.0]:
-			res.brake.append(box(root, Vector3(0.26, 0.1, 0.03), Vector3(sx * (W * 0.5 - 0.25), 0.85, L * 0.5 + 0.02), mat(Color(0.6, 0.04, 0.03), 0, 0.3, 0.3)))
+		# ضوء الفرامل لازك على الجسم الخلفي بالضبط
+		for si in 2:
+			var rp2: Vector3 = mk.rear[si]
+			if rp2.z > -INF:
+				res.brake.append(box(root, Vector3(0.22, 0.09, 0.02), Vector3(rp2.x, rp2.y, rp2.z - 0.004), mat(Color(0.6, 0.04, 0.03), 0, 0.3, 0.3)))
 		return res
 	match kind:
 		"sedan", "taxi", "police_car":

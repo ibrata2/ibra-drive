@@ -79,6 +79,13 @@ func update(dt: float, tv: TruckVisual, rival_tv: TruckVisual = null) -> void:
 			var pos := center - fwd * (back + speed_fx * 2.0) + Vector3(0, up, 0)
 			var gy := sim.road.center(sim.s - back).y + 2.0
 			pos.y = maxf(pos.y, gy)
+			# تحت مظلة البانزين أو السيطرة: الكاميرا تنزل تحت السقف حتى ما يغطي الشاشة
+			for rf in Facilities.roofs:
+				var lp: Vector3 = (pos - (rf[0] as Vector3)).rotated(Vector3.UP, -float(rf[3]))
+				var hs: Vector2 = rf[1]
+				if absf(lp.x) < hs.x + 3.0 and absf(lp.z) < hs.y + 10.0 and pos.y > float(rf[2]) - 0.8:
+					pos.y = float(rf[2]) - 0.8
+					break
 			var aim := center + fwd * (14.0 + speed_fx * 10.0) + Vector3(0, -1.0 if mode < 3 else -3.0, 0)
 			target = Transform3D(Basis.looking_at(aim - pos, Vector3.UP), pos)
 		CAB:

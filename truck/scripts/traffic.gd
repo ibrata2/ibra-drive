@@ -47,7 +47,7 @@ func _new_car(dir: int, s: float) -> Dictionary:
 		lane = rng.randi_range(1, Road.LANES - 1)
 	var vd: float = rng.randf_range(78.0, 112.0) / 3.6 * spec.v
 	var c := {"m": m, "kind": kind, "dir": dir, "s": s, "lane": lane, "d": Road.lane_center(lane), "v": vd * 0.9,
-		"v_des": vd, "len": spec.len, "w": spec.w, "lc_t": rng.randf_range(1.0, 4.0), "blink": 0, "blink_t": 0.0,
+		"v_des": vd, "len": float(m.get("len", spec.len)), "w": float(m.get("w", spec.w)), "lc_t": rng.randf_range(1.0, 4.0), "blink": 0, "blink_t": 0.0,
 		"brake": false, "spin": 0.0, "hold": 0.0}
 	_place(c)
 	cars.append(c)

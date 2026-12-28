@@ -165,6 +165,67 @@ func _extrude(parent: Node3D, prof: Array, s_a: float, s_b: float, d0, m: Materi
 
 
 ## شارع المخرج: تبليط + رصيف (كربستون) على الجانبين بعد ما ينفصل
+## أطوال الموديلات الحقيقية (نفس قياسات IBRA DRIVE)
+const PROP_H := {
+	"bld_house": 7.5, "bld_shanasheel": 9.0, "bld_shops": 5.5, "bld_office": 14.0, "bld_rural": 5.5, "bld_checkpoint": 3.6,
+	"rocks_set_lo": 1.6, "st_twall": 3.6, "st_sandbags": 1.1, "st_generator": 2.4, "st_pole": 9.0, "oil_pump": 7.0, "oil_tank": 16.0,
+	"soldier_iq_1": 1.78, "soldier_iq_2": 1.8, "soldier_iq_3": 1.76,
+	"lm_tower": 85.0, "lm_freedom": 11.0, "lm_ishtar": 22.0, "lm_ziggurat": 24.0, "lm_malwiya": 52.0, "lm_hadba": 45.0, "lm_citadel": 26.0,
+	"wheel_01": 1.05, "wheel_lo": 1.05, "barrel_03": 0.0, "canisters": 0.0, "pallets": 0.0, "eucalyptus": 11.0,
+}
+static var _hmesh := {}
+var bucket := {}
+
+
+## مجسم موديل بالطول الحقيقي، قاعدته على الأرض ومركزه بالنص
+static func sized_mesh(name: String) -> Mesh:
+	if _hmesh.has(name):
+		return _hmesh[name]
+	var m: Mesh = Models.prop_mesh(name)
+	if m == null and ResourceLoader.exists("res://truck/models/%s.glb" % name):
+		m = Models.prop_mesh(name)
+	if m == null:
+		_hmesh[name] = null
+		return null
+	var ab := m.get_aabb()
+	var h: float = float(PROP_H.get(name, 0.0))
+	var k := h / maxf(ab.size.y, 0.001) if h > 0.0 else 1.0
+	var out := ArrayMesh.new()
+	for i in m.get_surface_count():
+		var arr := m.surface_get_arrays(i)
+		var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		for j in v.size():
+			v[j] = Vector3(v[j].x - (ab.position.x + ab.size.x * 0.5), v[j].y - ab.position.y, v[j].z - (ab.position.z + ab.size.z * 0.5)) * k
+		arr[Mesh.ARRAY_VERTEX] = v
+		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+		out.surface_set_material(i, m.surface_get_material(i))
+	_hmesh[name] = out
+	return out
+
+
+## يحط نسخة من موديل حقيقي على الأرض (ترسم كلها سوية بعدين)
+func _put(name: String, s: float, d: float, yaw: float, sc := 1.0, lie := false, sink := 0.05) -> void:
+	if _blocked(s, d):
+		return
+	var p := road.point(s, d)
+	p.y = ground_y(s, d) - sink
+	var bs := Basis(Vector3.UP, yaw)
+	if lie:
+		bs = bs * Basis(Vector3.FORWARD, PI / 2)
+	if not bucket.has(name):
+		bucket[name] = []
+	bucket[name].append(Transform3D(bs.scaled(Vector3(sc, sc, sc)), p))
+
+
+func _flush_bucket(parent: Node3D) -> void:
+	for name in bucket:
+		var m := sized_mesh(name)
+		if m:
+			var big: bool = name.begins_with("bld_") or name.begins_with("lm_") or name.begins_with("oil_")
+			_mm(parent, m, bucket[name], big or name in ["rocks_set_lo", "st_twall"], 2200.0 if name.begins_with("lm_") else (1300.0 if big else 520.0))
+	bucket.clear()
+
+
 static var _euc: Mesh
 
 
@@ -380,7 +441,8 @@ func _zone_color(s: float, d: float) -> Color:
 			c = Color(0.55, 0.5, 0.42, 0.0)
 		"marsh":
 			var f2 := 0.5 + 0.5 * sin(p.x * 0.02 + p.z * 0.017)
-			c = Color(0.22, 0.36, 0.24, 0.0).lerp(Color(0.18, 0.3, 0.36, 0.0), f2 * 0.8)
+			# أهوار: قصب أخضر باهت وطين رطب (مو لون فاقع)
+			c = Color(0.36, 0.38, 0.24, 0.0).lerp(Color(0.3, 0.3, 0.24, 0.0), f2 * 0.8)
 		"hills", "forest":
 			c = Color(0.3, 0.42, 0.18, 0.0).lerp(Color(0.42, 0.46, 0.24, 0.0), n * 0.5 + 0.5)
 	# قرب الطريق تراب وحصى
@@ -688,6 +750,25 @@ func _props(parent: Node3D, s_a: float, s_b: float) -> void:
 				p.y = ground_y(ss, d) - 0.1
 				var sc := rng.randf_range(0.75, 1.25)
 				palms.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(sc, sc * rng.randf_range(0.85, 1.2), sc)), p))
+			# تفاصيل صغيرة: صخور، تايرات قديمة، جلكانات، براميل، طبليات خشب، مضخات نفط
+			if z in ["desert", "hills", "farm", "grove"] and rng.randf() < 0.55 * dens:
+				_put("rocks_set_lo", s + rng.randf_range(0.0, 40.0), side * rng.randf_range(24.0, 320.0), rng.randf() * TAU, rng.randf_range(0.5, 1.6), false, 0.2)
+			var dn: float = side * rng.randf_range(Road.edge_right() + Road.SHOULDER + 2.0, Road.edge_right() + 22.0)
+			var sn := s + rng.randf_range(0.0, 40.0)
+			var rr := rng.randf()
+			if rr < 0.07:
+				_put("wheel_lo", sn, dn, rng.randf() * TAU, rng.randf_range(0.8, 1.0), true, -0.02)
+			elif rr < 0.12:
+				_put("canisters", sn, dn, rng.randf() * TAU)
+			elif rr < 0.15:
+				_put("barrel_03", sn, dn, rng.randf() * TAU)
+			elif rr < 0.17 and z in ["farm", "grove", "city"]:
+				_put("pallets", sn, dn, rng.randf() * TAU)
+			if biome in ["desert", "south"] and z == "desert" and rng.randf() < 0.05:
+				var dop: float = side * rng.randf_range(90.0, 420.0)
+				_put("oil_pump", s + 20.0, dop, rng.randf() * TAU)
+				if rng.randf() < 0.3:
+					_put("oil_tank", s + 40.0, dop + side * 30.0, 0.0)
 			# صفوف أشجار اليوكالبتوز على جانب الطريق (مثل طرق العراق)
 			if z in ["farm", "grove", "city"] and biome in ["center", "south"] and int(s / 400.0) % 3 == 0:
 				for i in 2:
@@ -744,8 +825,18 @@ func _props(parent: Node3D, s_a: float, s_b: float) -> void:
 					var sc2 := rng.randf_range(0.8, 1.5)
 					var hb := Basis(Vector3.UP, road.heading(ss2) + (0.0 if rng.randf() < 0.7 else PI / 2) + rng.randf_range(-0.1, 0.1))
 					# بيوت طين بالريف (تصميم حقيقي) وبيوت طابوق بالمدن
-					if z != "city" and biome in ["desert", "south", "center"] and rng.randf() < 0.55:
+					var r2 := rng.randf()
+					if z != "city" and biome in ["desert", "south", "center"] and r2 < 0.4:
 						adobes.append(Transform3D(hb, p2))
+					elif r2 < 0.85:
+						# بيوت ومحلات حقيقية من IBRA DRIVE (شناشيل، محلات، بيوت، عمارات)
+						var pool: Array = (["bld_house", "bld_shops", "bld_office"] if biome in ["north", "mountain"] else ["bld_shanasheel", "bld_shops", "bld_house", "bld_office"]) if z == "city" else ["bld_rural", "bld_house"]
+						var bn: String = pool[rng.randi() % pool.size()]
+						if not bucket.has(bn):
+							bucket[bn] = []
+						bucket[bn].append(Transform3D(hb, p2 - Vector3(0, 0.1, 0)))
+						if rng.randf() < 0.25:
+							_put("st_generator", s + rng.randf_range(-6.0, 6.0), d2 + side * 9.0, rng.randf() * TAU)
 					else:
 						houses.append(Transform3D(hb.scaled(Vector3(sc2, rng.randf_range(0.9, 1.4) if z == "city" else 1.0, sc2)), p2))
 			for i in int(({"grove": 1, "farm": 2, "desert": 4, "city": 1, "marsh": 9, "hills": 3, "forest": 2}[z]) * dens + rng.randf()):
@@ -812,6 +903,7 @@ func _props(parent: Node3D, s_a: float, s_b: float) -> void:
 		if tm:
 			_mm(parent, tm, trees, true, 1100.0)
 	_mm(parent, house_mesh(), houses, true)
+	_flush_bucket(parent)
 	_mm(parent, bush_mesh(), bushes, false, 600.0)
 	_mm(parent, pole_mesh(), poles, false)
 

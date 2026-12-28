@@ -59,6 +59,10 @@ func _ready() -> void:
 
 ## لوحة بأزرار (المحطة، الاستراحة، السيطرة، نهاية الرحلة)
 func show_panel(title: String, body: String, buttons: Array) -> void:
+	if TGame.arg("film") != "" and not buttons.is_empty():
+		# وضع التصوير: يختار أول زر وحده بعد ثانيتين ونص
+		var cb: Callable = buttons[0][1]
+		get_tree().create_timer(2.5).timeout.connect(func(): if panel.visible: cb.call())
 	for c in panel_box.get_children():
 		c.queue_free()
 	var t := Label.new()
@@ -154,9 +158,11 @@ func _draw() -> void:
 	_txt("كم/س", c + Vector2(-60, 40) * sc, int(15 * sc), Color(0.7, 0.75, 0.8), HORIZONTAL_ALIGNMENT_CENTER, 120 * sc)
 	_txt("غيار " + str(sim.gear) + ("  تعزيز" if sim.in_boost and sim.boost > 0.02 else ""), c + Vector2(-60, -30) * sc, int(16 * sc), AMBER, HORIZONTAL_ALIGNMENT_CENTER, 120 * sc)
 	# ---------------- الأشرطة
-	var bx := 230.0 * sc
-	var by := 40.0 * sc
+	# تحت العداد بلوحة غامقة، حتى ما تنطبق على شريط الوجهة وتنقرا فوق الرمل
+	var bx := 26.0 * sc
+	var by := 232.0 * sc
 	var bars := [["وقود", sim.fuel, AMBER], ["التريلة", sim.health, GREEN], ["الحمولة", sim.cargo_hp, NEON], ["تعزيز", sim.boost, Color(0.8, 0.5, 1.0)], ["تعب", fatigue, RED]]
+	draw_rect(Rect2(bx - 12 * sc, by - 14 * sc, 280 * sc, 5 * 26 * sc + 44 * sc), Color(0.03, 0.04, 0.06, 0.62))
 	for i in bars.size():
 		var b: Array = bars[i]
 		var y := by + i * 26.0 * sc

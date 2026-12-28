@@ -146,6 +146,7 @@ func _ready() -> void:
 	if field_rects.size() > 0:
 		_build_fields()
 	_build_props()
+	_build_glb_props()
 	_build_track_props()
 	_build_garage()
 	_build_bounds()
@@ -693,6 +694,42 @@ func _add_collisions(kind: String, xforms: Array, refs: Array = [], extra: Array
 			meta.merge(extra[k])
 		cs.set_meta("prop", meta)
 		props_body.add_child(cs)
+
+
+## موديلات حقيقية من مكتبتك لكل منطقة: [الاسم، العدد، نوع التصادم]
+const GLB_PROPS := {
+	"desert": [["rocks_set_lo", 70, "rock"], ["wheel_lo", 14, "tires"], ["canisters", 22, ""], ["barrel_03", 14, ""], ["burnt_cab", 2, "wreck"],
+		["wreck_e30", 3, "wreck"], ["abandoned_fuel_station", 1, "barn"], ["oil_pump", 4, "pole"], ["adobe_house", 3, "house"], ["pallets", 8, ""]],
+	"outskirts": [["hangar", 3, "barn"], ["pallets", 22, ""], ["canisters", 20, ""], ["wheel_lo", 12, "tires"], ["st_generator", 5, "crates"],
+		["bld_house", 5, "house"], ["eucalyptus", 20, "tree_big"], ["cont40x2", 3, "barn"], ["barrel_03", 12, ""], ["wreck_e30", 2, "wreck"]],
+	"village": [["adobe_house", 8, "house"], ["bld_rural", 4, "house"], ["eucalyptus", 25, "tree_big"], ["st_generator", 4, "crates"], ["canisters", 14, ""], ["pallets", 8, ""]],
+	"farm": [["eucalyptus", 30, "tree_big"], ["pallets", 6, ""], ["canisters", 8, ""], ["wheel_lo", 4, "tires"], ["adobe_house", 2, "house"]],
+	"city": [["pallets", 10, ""], ["canisters", 10, ""], ["st_generator", 6, "crates"], ["barrel_03", 8, ""]],
+	"oasis": [["eucalyptus", 12, "tree_big"], ["adobe_house", 4, "house"], ["canisters", 6, ""]],
+	"canyon": [["rocks_set_lo", 120, "rock"], ["cliff", 10, "rock"]],
+	"mountains": [["rocks_set_lo", 90, "rock"], ["cliff", 12, "rock"], ["apple_tree", 25, "tree"], ["aspen", 30, "tree"], ["cypress", 20, "tree"]],
+	"saltflat": [["rocks_set_lo", 30, "rock"], ["burnt_cab", 2, "wreck"], ["wreck_e30", 2, "wreck"], ["wheel_lo", 10, "tires"], ["canisters", 10, ""]],
+	"beach": [["canisters", 8, ""], ["wheel_lo", 6, "tires"], ["pallets", 4, ""]],
+	"forest": [["aspen", 60, "tree"], ["cypress", 40, "tree"]], "autumn": [["aspen", 60, "tree"]], "meadow": [["apple_tree", 30, "tree"]],
+	"marsh": [["canisters", 6, ""]], "savanna": [["rocks_set_lo", 30, "rock"], ["wheel_lo", 4, "tires"]],
+}
+
+
+func _build_glb_props() -> void:
+	for e in GLB_PROPS.get(biome["id"], []):
+		var mesh: Mesh = WorldBuilder.sized_mesh(e[0]) if e[0] != "eucalyptus" else WorldBuilder.euc_mesh()
+		if mesh == null:
+			continue
+		var xs := _scatter("glb_" + str(e[0]), int(e[1]))
+		if e[0] == "wheel_lo":
+			# تاير قديم مرمي على جنبه
+			for k in xs.size():
+				var t: Transform3D = xs[k]
+				xs[k] = Transform3D(t.basis * Basis(Vector3.FORWARD, PI / 2), t.origin + Vector3(0, 0.2, 0))
+		var big: bool = str(e[2]) in ["house", "barn", "tree_big", "tree", "wreck"]
+		var refs := _add_multimesh(mesh, null, xs, 0.0 if big else 260.0, big or e[2] == "rock")
+		if str(e[2]) != "":
+			_add_collisions(str(e[2]), xs, refs)
 
 
 func _build_props() -> void:

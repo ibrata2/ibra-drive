@@ -11,9 +11,12 @@ var police_cars: Array = []
 var lamp_posts: Array = []    # مواقع الأضواء (للإضاءة الحقيقية بالليل)
 var city := "الحلة"
 var items: Array = []         # كل منشأة: dict
+## سقوف المظلات [مركز، نص الحجم، الارتفاع من الأسفل] حتى الكاميرا تنزل تحتها
+static var roofs: Array = []
 
 
 func _init(r: Road, b: WorldBuilder) -> void:
+	roofs.clear()
 	road = r
 	wb = b
 	root = Node3D.new()
@@ -115,6 +118,41 @@ func _prop(name: String, s: float, d: float, yaw := 0.0, sc := 1.0) -> Node3D:
 	return n
 
 
+## موديل بطوله الحقيقي (قياسات IBRA DRIVE)
+func _prop_h(name: String, s: float, d: float, yaw := 0.0, h := 0.0) -> Node3D:
+	var m := WorldBuilder.sized_mesh(name)
+	if m == null:
+		return null
+	var mi := MeshInstance3D.new()
+	mi.mesh = m
+	if h > 0.0:
+		var k := h / maxf(m.get_aabb().size.y, 0.01)
+		mi.scale = Vector3.ONE * k
+	_place(mi, s, d, yaw, 0.0)
+	return mi
+
+
+## معالم المدن (نفس معالم IBRA DRIVE): برج بغداد، نصب الحرية، بوابة عشتار، زقورة أور، الملوية، الحدباء، قلعة أربيل
+const LANDMARKS := {"بغداد": ["lm_tower", "lm_freedom"], "الحلة": ["lm_ishtar"], "الناصرية": ["lm_ziggurat"],
+	"تكريت": ["lm_malwiya"], "الموصل": ["lm_hadba"], "أربيل": ["lm_citadel"]}
+
+
+func landmarks(from: String, to: String, total: float) -> void:
+	_begin()
+	var k := 0
+	for pair in [[from, 950.0], [to, total - 1500.0]]:
+		for lm in LANDMARKS.get(pair[0], []):
+			var side := 1.0 if k % 2 == 0 else -1.0
+			var n := _prop_h(lm, pair[1] + k * 260.0, side * (Road.edge_right() + 230.0 + k * 40.0), PI / 2 * side)
+			if n:
+				wb.add_pad(pair[1] + k * 260.0 - 60.0, pair[1] + k * 260.0 + 60.0, side * (Road.edge_right() + 170.0), side * (Road.edge_right() + 300.0))
+			k += 1
+	# ملوية سامراء بنص طريق بغداد – تكريت
+	if (from == "بغداد" and to == "تكريت") or (from == "تكريت" and to == "بغداد"):
+		_prop_h("lm_malwiya", total * 0.45, Road.edge_right() + 320.0, 0.0)
+	_end()
+
+
 func _tree(s: float, d: float) -> void:
 	var mi := MeshInstance3D.new()
 	mi.mesh = WorldBuilder.palm_mesh()
@@ -141,6 +179,10 @@ func fuel_station(id: String, s_a: float, name: String) -> Dictionary:
 	var r := _ramp(id, "fuel", s_a, s_a + 640.0, 34.0, 140.0, 260.0)
 	var mid := s_a + 260.0
 	var dr := road.ramp_d(r, mid)
+	for k in 3:
+		_prop("canisters", mid + 30.0 + k * 1.2, dr + 14.0, k * 0.7)
+	_prop("pallets", mid + 36.0, dr + 16.0, 0.4)
+	_prop("pallets", mid + 36.0, dr + 18.0, 1.2)
 	var f := {"type": "fuel", "id": id, "ramp": r, "bay": [mid - 14.0, mid + 10.0], "name": name}
 	# التبليط وجزر المضخات
 	_paved(mid - 120.0, mid + 120.0, dr - 12.0, dr + 26.0)
@@ -150,6 +192,7 @@ func fuel_station(id: String, s_a: float, name: String) -> Dictionary:
 	var white := Models.mat(Color(0.95, 0.95, 0.95), 0.2, 0.4)
 	var green := Models.mat(Color(0.05, 0.5, 0.25), 0.2, 0.4)
 	Models.box(can, Vector3(16.0, 0.9, 36.0), Vector3(0, 7.2, 0), white)
+	roofs.append([can.position, Vector2(8.0, 18.0), can.position.y + 6.7, can.rotation.y])
 	Models.box(can, Vector3(16.05, 0.35, 36.05), Vector3(0, 6.9, 0), green)
 	for x in [-6.0, 6.0]:
 		for z in [-14.0, 0.0, 14.0]:
@@ -307,6 +350,17 @@ func rest_stop(id: String, s_a: float) -> Dictionary:
 # ================================================================== السيطرة
 func checkpoint(s_cp: float) -> Dictionary:
 	_begin()
+	# مثل سيطرات IBRA DRIVE: بناية السيطرة، صبات، أكياس رمل، وجنود واكفين
+	var er := Road.edge_right() + Road.SHOULDER
+	_prop_h("bld_checkpoint", s_cp + 18.0, er + 9.0, -PI / 2)
+	for i in 4:
+		_prop_h("st_twall", s_cp - 40.0 + i * 3.0, er + 4.5, PI / 2)
+		_prop_h("st_twall", s_cp + 40.0 + i * 3.0, er + 4.5, PI / 2)
+	_prop_h("st_sandbags", s_cp - 12.0, er + 3.2, PI / 2)
+	_prop_h("st_sandbags", s_cp - 12.0, -(Road.MEDIAN + 1.2), PI / 2)
+	_prop_h("st_generator", s_cp + 30.0, er + 12.0, 0.3)
+	for k in 3:
+		_prop_h("soldier_iq_%d" % (k + 1), s_cp - 6.0 + k * 9.0, er + (2.0 if k != 1 else 6.5), -PI / 2 + (0.4 if k == 2 else 0.0))
 	var f := {"type": "checkpoint", "s": s_cp, "arm": null, "arm_open": 0.0, "state": "idle", "t": 0.0,
 		"cleared": false, "officer": null, "cars": []}
 	var tw := Models.mat(Color(0.66, 0.65, 0.6), 0.0, 0.85)
@@ -350,6 +404,7 @@ func checkpoint(s_cp: float) -> Dictionary:
 	var can := Node3D.new()
 	_place(can, s_cp, Road.MEDIAN + Road.LANE_W * 1.8)
 	Models.box(can, Vector3(Road.LANE_W * 2.6, 0.6, 9.0), Vector3(0, 6.3, 0), Models.mat(Color(0.9, 0.9, 0.88), 0.2, 0.5))
+	roofs.append([can.position, Vector2(Road.LANE_W * 1.3, 4.5), can.position.y + 5.95, can.rotation.y])
 	Models.box(can, Vector3(Road.LANE_W * 2.62, 0.25, 9.02), Vector3(0, 6.05, 0), Models.mat(Color(0.05, 0.25, 0.55), 0.2, 0.5))
 	var sl := Models.label(can, "سيطرة الطريق الدولي – أهلاً بكم", Vector3(0, 6.3, 4.52), 110, Color.WHITE, Vector3.ZERO, 0.012)
 	sl.shaded = false
@@ -420,6 +475,11 @@ func depot(id: String, s_a: float, name: String, start := false) -> Dictionary:
 	var y0 := yard_s - 90.0
 	var y1 := yard_s + 110.0
 	_paved(y0, y1, dr - 12.0, dr + 46.0, Color(0.24, 0.24, 0.25))
+	_prop("bobcat", y0 + 20.0, dr + 30.0, 0.8)
+	for k in 6:
+		_prop("pallets", y1 - 20.0 - (k % 3) * 2.4, dr + 40.0 + int(k / 3) * 2.4, 0.0)
+	for k in 4:
+		_prop("canisters", y0 + 34.0 + k * 1.1, dr + 42.0, k * 0.9)
 	if name.find("ميناء") >= 0:
 		# الميناء: صفوف حاويات مكدسة جنب الساحة
 		var stacks := ["cont40x2", "cont40x4", "cont20x3", "cont40x2"]
@@ -542,6 +602,7 @@ func scenery(biome: String, s_fuel_old: float, s_works: Array, s_city: float) ->
 	for sw in s_works:
 		# شغل طريق: حفارة وراء الكتف، أقماع وبراميل
 		_prop("excavator", sw, Road.edge_right() + 14.0, PI * 0.35, 1.0)
+		_prop("mini_excavator", sw + 22.0, Road.edge_right() + 11.0, -0.6, 1.0)
 		for i in 8:
 			var cone := Node3D.new()
 			Models.cyl(cone, 0.16, 0.7, Vector3(0, 0.35, 0), Models.mat(Color(1, 0.4, 0.05), 0, 0.6), Vector3.ZERO, 8, 0.02)
@@ -552,6 +613,9 @@ func scenery(biome: String, s_fuel_old: float, s_works: Array, s_city: float) ->
 			_prop("sawhorse", sw - 10.0 + i * 9.0, Road.edge_right() + Road.SHOULDER + 1.6, 0.0, 1.0)
 		wb.sign(sw - 220.0, Road.edge_right() + 4.0, [["⚠ أعمال طرق", 120], ["خفف السرعة", 90]], Color(0.85, 0.45, 0.05), 4.6, 2.2)
 	_prop("abandoned_warehouse", s_city, Road.edge_right() + 95.0, -PI / 2, 1.0)
+	# محطة تصفية ماء قرب المدينة
+	_prop("water_plant", s_city - 950.0, -(Road.edge_right() + 140.0), PI / 2, 1.0)
+	wb.add_pad(s_city - 1050.0, s_city - 850.0, -(Road.edge_right() + 80.0), -(Road.edge_right() + 200.0))
 	# جملونات بالمنطقة الصناعية قرب المدن
 	for k in 4:
 		var hs: float = [700.0, 1100.0, s_city + 200.0, s_city - 500.0][k]

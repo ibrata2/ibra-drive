@@ -157,6 +157,7 @@ func _build_world() -> void:
 	rest = fac.rest_stop("rest_1", S_REST)
 	fuel_stations.append(fac.fuel_station("fuel_2", S_FUEL2, "محطة وقود بابل"))
 	depot_end = fac.depot("dep_b", S_DEPOT, ("ميناء أم قصر – البصرة" if trip.get("to_id", "") == "basra" else "علوة ومخازن " + str(trip.get("to", "الحلة"))), false)
+	fac.landmarks(str(trip.get("from", "بغداد")), str(trip.get("to", "الحلة")), ROUTE_LEN)
 	fac.scenery(biome, 5200.0, [4500.0, 12600.0] if int(trip.get("seed", 0)) % 2 == 0 else [10200.0], S_DEPOT - 900.0)
 	wb.build_all()
 	# لوحات المسافات وعلامات الكيلومترات
@@ -974,6 +975,9 @@ func _stop_assist() -> void:
 					dist = (f.bay[0] + f.bay[1]) * 0.5 - player.s
 			if rid == rest.id:
 				dist = (rest.bay[0] + rest.bay[1]) * 0.5 - player.s
+		# المخزن: يوكف بالمربع الأخضر قدام الباب
+		if rid == depot_end.ramp.id and not dock.is_empty() and player.s > depot_end.ramp.s_end - 200.0:
+			dist = float(dock.s) + 26.0 - player.rect_s_max()
 	if dist < -6.0:
 		return
 	if dist < 0.0:
@@ -1184,11 +1188,15 @@ func _finish_trip() -> void:
 	if won:
 		TGame.data.wins = int(TGame.data.wins) + 1
 	var ch_txt := ""
+	var gifts: Array = []
 	if trip.has("chapter"):
 		var ci: int = int(trip.chapter)
 		if won and ci == int(TGame.data.get("chapter", 0)):
+			gifts = Custom.give_gifts(ci)
 			TGame.data.chapter = ci + 1
 			ch_txt = "\n\n" + str(Contracts.CHAPTERS[ci].outro)
+			if not gifts.is_empty():
+				ch_txt += "\n\n🎁 هداياك: " + Custom.gift_names(gifts)
 			if ci + 1 < Contracts.CHAPTERS.size():
 				ch_txt += "\n\n🔓 انفتح: " + str(Contracts.CHAPTERS[ci + 1].title) + "  (" + Contracts.route_name(Contracts.CHAPTERS[ci + 1].from, Contracts.CHAPTERS[ci + 1].to) + ")"
 		elif not won:
@@ -1203,11 +1211,20 @@ func _finish_trip() -> void:
 	if fines > 0:
 		body += "الغرامات: -" + TGame.money_str(fines) + "\n"
 	body += "المجموع: " + TGame.money_str(total) + "\nرصيدك: " + TGame.money_str(int(TGame.data.money)) + ch_txt
-	hud.show_panel("تم التسليم ✓" if not race else ("فزت! 🏆" if won else "تم التسليم"), body, [
+	var btns: Array = []
+	if not gifts.is_empty():
+		btns.append(["🎁 ركّب الهدايا وروح للكراج", func():
+			for g in gifts:
+				if not (g[0] in Custom.MULTI and Custom.has_eq(g[0], g[1])):
+					Custom.equip(g[0], g[1])
+			TGame.save_game()
+			get_parent().call("goto_garage"), Color(0.6, 0.35, 0.05)])
+	btns.append_array([
 		["رحلة جديدة", func(): get_parent().call("goto_contracts"), Color(0.05, 0.45, 0.25)],
 		["الكراج", func(): get_parent().call("goto_garage"), Color(0.45, 0.25, 0.05)],
 		["القائمة الرئيسية", func(): get_parent().call("goto_menu")],
 	])
+	hud.show_panel("تم التسليم ✓" if not race else ("فزت! 🏆" if won else "تم التسليم"), body, btns)
 	if test_mode:
 		test_log.append("DONE pay=%d won=%s" % [total, won])
 
@@ -1258,9 +1275,42 @@ func _process(dt: float) -> void:
 	_handle_actions()
 	if shot_path != "":
 		_shot_tick()
+	if TGame.arg("film") != "":
+		_film_tick()
 
 
 var _shot_done := false
+var _film_t := 0.0
+var _film_n := 0
+var _film_busy := false
+
+
+## وضع التصوير (--film=مجلد --every=ثواني): اللعبة تلعب وحدها رحلة كاملة وتحفظ صورة كل فترة
+func _film_tick() -> void:
+	auto_gas = true
+	if _film_n == 0 and not _film_busy and _film_t == 0.0:
+		RenderingServer.render_loop_enabled = false
+	_film_t += get_process_delta_time()
+	# ياخذ كل مخرج (بانزين/استراحة) لما يقرب
+	if state == "drive" and player.ramp.is_empty() and player.ramp_armed == "" and Engine.get_physics_frames() % 60 == 0:
+		player.try_take_exit()
+	if _film_t < float(TGame.arg("every", "6")) or _film_busy:
+		return
+	_film_t = 0.0
+	_film_busy = true
+	RenderingServer.render_loop_enabled = true
+	for k in 3:
+		await RenderingServer.frame_post_draw
+	_film_n += 1
+	var fn := "%s/f%03d.png" % [TGame.arg("film"), _film_n]
+	get_viewport().get_texture().get_image().save_png(fn)
+	print("FILM ", fn, " s=", int(player.s), " kmh=", int(player.kmh()), " lane=", player.lane, " d=", snappedf(player.d, 0.1), " state=", state, " cp=", cp_state, " ramp=", player.ramp.get("id", ""), " fuel=", snappedf(player.fuel, 0.01), " money=", TGame.data.money)
+	# بين الصور ما نرسم (أسرع بالتجربة؛ يحتاج --fixed-fps)
+	RenderingServer.render_loop_enabled = false
+	_film_busy = false
+	if state == "done" or _film_n >= int(TGame.arg("frames", "400")):
+		await get_tree().create_timer(0.5).timeout
+		get_tree().quit()
 
 
 func _shot_tick() -> void:

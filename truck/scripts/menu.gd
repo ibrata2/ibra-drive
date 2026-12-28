@@ -371,6 +371,9 @@ func show_chapter(i: int) -> void:
 	_space(4)
 	_text("المنافس: %s «%s» من %s  •  قوته %d/5" % [r.name, r.title, r.city, r.power], 17, Color(1, 0.6, 0.45))
 	_text("الحمل: %s  •  الأجر: %s  •  جائزة الفوز: %s" % [trip.cargo_name, TGame.money_str(trip.pay), TGame.money_str(trip.prize)], 17, Color(1, 0.85, 0.45))
+	if i < Custom.GIFTS.size():
+		var got := int(TGame.data.get("chapter", 0)) > i
+		_text(("🎁 هداياك من هالفصل: " if got else "🎁 هدية الفوز: ") + Custom.gift_names(Custom.GIFTS[i]), 17, Color(1, 0.75, 0.3))
 	_text("تريلتك: الأداء %d%%  •  الزينة %d%%" % [Custom.perf_pct(), Custom.deco_pct()], 16)
 	_space(4)
 	var go := _btn("انطلق!", func(): _start(trip), Color(0.6, 0.3, 0.04), 64)
@@ -427,7 +430,7 @@ func show_shop(cat: String) -> void:
 	_title(title, 32)
 	_stats_line()
 	if shop_msg != "":
-		_text(shop_msg, 17, Color(1, 0.5, 0.4) if shop_msg.begins_with("فلوسك") else Color(0.4, 1, 0.55))
+		_text(shop_msg, 17, Color(1, 0.5, 0.4) if shop_msg.begins_with("فلوسك") or shop_msg.begins_with("هذي هدية") else Color(0.4, 1, 0.55))
 		shop_msg = ""
 	if cat == "mural":
 		_text("الرسوم تبين على مقطورة الصندوق والتبريد.", 14)
@@ -436,7 +439,7 @@ func show_shop(cat: String) -> void:
 		var id: String = p.id
 		var owned := Custom.owns(cat, id)
 		var on := Custom.has_eq(cat, id)
-		var st := "✅ مركّب" if on else ("مملوك – اضغط حتى تركبه" if owned else TGame.money_str(int(p.price)))
+		var st := "✅ مركّب" if on else ("مملوك – اضغط حتى تركبه" if owned else ("🎁 هدية الفصل %d" % int(p.gift) if p.has("gift") else TGame.money_str(int(p.price))))
 		var txt := "%s\n%s" % [p.name, st]
 		if p.get("desc", "") != "":
 			txt += "  •  " + str(p.desc)
