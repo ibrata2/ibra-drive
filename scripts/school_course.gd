@@ -50,7 +50,8 @@ func setup() -> void:
 		"park":
 			for zz in [-28.0, -35.0, -49.0, -56.0]:
 				_parked(Vector3(9.0, Y, zz), PI / 2.0)
-			zones.append(_zone(Vector3(9.0, Y, -42.0), Vector2(5.4, 2.9), PI / 2.0))
+			# أبعاد الموقف المحلية قبل الدوران: العرض على X والطول على Z.
+			zones.append(_zone(Vector3(9.0, Y, -42.0), Vector2(2.9, 5.4), PI / 2.0))
 			knock_limit = 99
 		"handbrake":
 			_cone(0.0, -70.0, true)
@@ -347,9 +348,11 @@ func _physics_process(delta: float) -> void:
 						_finish(false, "ضربت السيارة الواكفة! الأستاذ: يا ساتر...")
 						return
 				var fx := absf((-car.global_basis.z).x)
-				if inside and fx < 0.93:
+				if _in_zone(z, cp) and fx < 0.93:
 					inside = false
 					msg = "عدّل السيارة، خليها مستقيمة بالمكان"
+				elif not inside and _in_zone(z, cp):
+					msg = "وسّط السيارة حتى تدخل المقدمة والمؤخرة بالخط الأخضر"
 			if inside and kmh < 1.0:
 				hold += delta
 				msg = "ممتاز... ثبّت (%d%%)" % int(hold / 1.5 * 100.0)
@@ -362,7 +365,7 @@ func _physics_process(delta: float) -> void:
 					msg = {"basics": "امشِ بين الأقماع ووكّف داخل المربع الأخضر", "reverse": "ارجع ريوس (S) بين الأقماع للمربع الأخضر",
 						"park": "اركن بالمكان الفارغ بين السيارتين (يمين)"}[lid]
 					if inside:
-						msg = "وكّف تماماً"
+						msg = "وكّف بالهاند وثبّت ثانية ونص" if lid == "park" else "وكّف تماماً"
 		"steer":
 			if gate_i < gates.size():
 				var g: Dictionary = gates[gate_i]

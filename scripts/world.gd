@@ -2273,7 +2273,13 @@ func _on_car_hit(_rid: RID, body: Node, body_shape_index: int, _local: int) -> v
 	var v: Vector3 = car.prev_vel
 	if v.length() * 3.6 < rule[1]:
 		return
-	if rule[0] != "dent":
+	if rule[0] == "dent":
+		# قد تلمس أكثر من قطعة من السيارة نفس العائق في نفس خطوة الفيزياء.
+		var tick := Engine.get_physics_frames()
+		if cs.get_meta("last_dent_tick", -1) == tick:
+			return
+		cs.set_meta("last_dent_tick", tick)
+	else:
 		cs.set_meta("broken", true)
 	call_deferred("_break_prop", cs, info, v, rule)
 
