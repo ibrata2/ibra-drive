@@ -1,0 +1,37 @@
+[remap]
+
+importer="texture"
+type="CompressedTexture2D"
+uid="uid://deado1bqshmtr"
+path="res://.godot/imported/police_raptor_34.png-2b0fa2cd64e48d74f40fa3b60b361abb.ctex"
+metadata={
+"vram_texture": false
+}
+generator_parameters={
+"md5": "07c8b59b0bc9129afed00c84b812c9f5"
+}
+
+[deps]
+
+source_file="res://truck/models/cars/police_raptor_34.png"
+dest_files=["res://.godot/imported/police_raptor_34.png-2b0fa2cd64e48d74f40fa3b60b361abb.ctex"]
+
+[params]
+
+compress/mode=0
+compress/high_quality=false
+compress/lossy_quality=0.7
+compress/hdr_compression=1
+compress/normal_map=0
+compress/channel_pack=0
+mipmaps/generate=true
+mipmaps/limit=-1
+roughness/mode=0
+roughness/src_normal=""
+process/fix_alpha_border=true
+process/premult_alpha=false
+process/normal_map_invert_y=false
+process/hdr_as_srgb=false
+process/hdr_clamp_exposure=false
+process/size_limit=0
+detect_3d/compress_to=1

@@ -186,6 +186,11 @@ func _process(dt: float) -> void:
 
 
 # ------------------------------------------------------------------ أدوات
+func _music(file: String) -> void:
+	if get_parent() and get_parent().has_method("music"):
+		get_parent().call("music", file)
+
+
 func _clear() -> void:
 	for c in page.get_children():
 		c.queue_free()
@@ -244,6 +249,7 @@ func _space(h := 8.0) -> void:
 # ------------------------------------------------------------------ الصفحات
 func show_main() -> void:
 	_clear()
+	_music("music_menu.ogg")
 	_map(false)
 	cam_focus = "orbit"
 	_title("IBRA TRUCK", 52, Color(0.35, 0.8, 1.0))
@@ -269,6 +275,7 @@ func show_main() -> void:
 
 func show_contracts(from := "baghdad", to := "hilla") -> void:
 	_clear()
+	_music("music_story.ogg")
 	_map(false)
 	cam_focus = "orbit"
 	offers = Contracts.offers(int(TGame.data.deliveries) * 7 + 3 + hash(from) % 97, from, to)
@@ -312,6 +319,7 @@ func _map(on: bool) -> void:
 
 func show_routes() -> void:
 	_clear()
+	_music("music_story.ogg")
 	_map(true)
 	cam_focus = "orbit"
 	_title("عقود حرة", 34)
@@ -327,6 +335,7 @@ func show_routes() -> void:
 
 func show_story() -> void:
 	_clear()
+	_music("music_story.ogg")
 	_map(true)
 	cam_focus = "orbit"
 	var ch := int(TGame.data.get("chapter", 0))
@@ -360,6 +369,7 @@ func show_story() -> void:
 
 func show_chapter(i: int) -> void:
 	_clear()
+	_music("music_story.ogg")
 	_map(true)
 	map.selected = i
 	var c: Dictionary = Contracts.CHAPTERS[i]
@@ -394,6 +404,7 @@ func _stats_line() -> void:
 
 func show_garage() -> void:
 	_clear()
+	_music("music_garage.ogg")
 	_map(false)
 	cam_focus = "orbit"
 	_title("الكراج والمحل", 36)
@@ -421,6 +432,7 @@ func show_garage() -> void:
 
 func show_shop(cat: String) -> void:
 	_clear()
+	_music("music_garage.ogg")
 	_map(false)
 	cam_focus = FOCUS.get(cat, "orbit")
 	var title := ""
@@ -511,6 +523,7 @@ func _pick_image() -> void:
 
 func show_settings() -> void:
 	_clear()
+	_music("music_menu.ogg")
 	_map(false)
 	_title("الإعدادات", 36)
 	var sm: int = TGame.setting("steer_mode", 0)
@@ -528,6 +541,12 @@ func show_settings() -> void:
 	_btn("شفافية الأزرار: %d%%" % int(ta * 100), func(): TGame.set_setting("touch_alpha", 0.3 if ta >= 0.85 else ta + 0.1); show_settings())
 	var ls: float = TGame.setting("look_sens", 1.0)
 	_btn("حساسية تلفّت الرأس: %.1f" % ls, func(): TGame.set_setting("look_sens", 0.5 if ls >= 2.0 else ls + 0.25); show_settings())
+	var mv: float = TGame.setting("music", 0.6)
+	_btn("الموسيقى: %d%%" % int(mv * 100), func():
+		TGame.set_setting("music", 0.0 if mv >= 1.0 else minf(mv + 0.2, 1.0))
+		if get_parent() and get_parent().has_method("music_volume_changed"):
+			get_parent().call("music_volume_changed")
+		show_settings())
 	var vol: float = TGame.setting("volume", 0.8)
 	_btn("الصوت: %d%%" % int(vol * 100), func(): TGame.set_setting("volume", 0.0 if vol >= 1.0 else minf(vol + 0.2, 1.0)); show_settings())
 	_space(6)
@@ -536,6 +555,7 @@ func show_settings() -> void:
 
 func show_about() -> void:
 	_clear()
+	_music("music_menu.ogg")
 	_map(false)
 	_title("حول اللعبة", 36)
 	_text("IBRA TRUCK – أساطير الطرق", 24, Color(0.35, 0.8, 1.0))

@@ -35,6 +35,47 @@ func _ready() -> void:
 		_menu_shot()
 
 
+## موسيقى الواجهة والكراج: تتبدل بتلاشي ناعم، وتوكف وقت السياقة
+var _mus: AudioStreamPlayer
+var _mus_file := ""
+
+
+func music(file: String) -> void:
+	if file == _mus_file:
+		return
+	_mus_file = file
+	var old := _mus
+	_mus = null
+	if old:
+		var tw := create_tween()
+		tw.tween_property(old, "volume_db", -40.0, 1.2)
+		tw.tween_callback(old.queue_free)
+	var path := "res://truck/sounds/" + file
+	if file == "" or not ResourceLoader.exists(path):
+		return
+	var st: AudioStream = load(path)
+	if st is AudioStreamOggVorbis:
+		st = st.duplicate()
+		st.loop = true
+	_mus = AudioStreamPlayer.new()
+	_mus.stream = st
+	add_child(_mus)
+	var target := music_db()
+	_mus.volume_db = -40.0
+	_mus.play()
+	create_tween().tween_property(_mus, "volume_db", target, 1.5)
+
+
+func music_db() -> float:
+	var v: float = TGame.setting("music", 0.6)
+	return -80.0 if v <= 0.01 else linear_to_db(v)
+
+
+func music_volume_changed() -> void:
+	if _mus:
+		_mus.volume_db = music_db()
+
+
 func _swap(n: Node) -> void:
 	if current:
 		current.queue_free()
@@ -61,6 +102,7 @@ func goto_garage() -> void:
 
 
 func goto_drive() -> void:
+	music("")
 	var n := Node3D.new()
 	n.set_script(DriveScript)
 	_swap(n)
