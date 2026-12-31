@@ -548,6 +548,7 @@ const CAR_TYPES := {
 	"buggy": {"len": 3.6, "w": 1.8, "h": 1.6, "v": 1.0},
 	"stuta": {"len": 3.4, "w": 1.4, "h": 1.8, "v": 0.5},
 	"lorry": {"len": 7.2, "w": 2.4, "h": 3.0, "v": 0.75},
+	"coach": {"len": 12.25, "w": 2.55, "h": 3.6, "v": 0.9},
 	"ambulance": {"len": 6.0, "w": 2.2, "h": 2.8, "v": 1.15},
 	"classic": {"len": 5.2, "w": 1.95, "h": 1.4, "v": 0.95},
 	"muscle": {"len": 4.9, "w": 1.9, "h": 1.35, "v": 1.1},
@@ -560,11 +561,12 @@ const CAR_GLB := {
 	"taxi": ["V04", "car_taxi"],
 	"suv": ["A01", "car_suv", "D04", "pack_suv", "pack_offroad", "pack_minivan", "gclass"],
 	"pickup": ["D01", "V03", "pack_pickup"],
-	"kia_bus": ["car_minibus"],
-	"coaster": ["car_minibus"],
+	"kia_bus": ["bus_kia", "car_minibus"],
+	"coaster": ["car_minibus", "bus_kia"],
+	"coach": ["bus_coach"],
 	"kia_cargo": ["V03"],
-	"police": ["police_raptor"],
-	"explorer": ["D06"], "monster": ["D07"], "buggy": ["D02"], "stuta": ["V02"], "lorry": ["car_truck"],
+	"police": ["police_pickup", "police_raptor"],
+	"explorer": ["D06"], "monster": ["D07"], "buggy": ["D02"], "stuta": ["V02"], "lorry": ["truck_dump", "truck_water", "car_truck"],
 	"ambulance": ["ambulance"], "classic": ["oldsmobile", "classic_coupe"], "muscle": ["muscle_car"],
 }
 const CAR_NW := {"D01": [0.42, -1.45, 1.55, 0.86], "D02": [0.4, -1.2, 1.15, 0.8], "D04": [0.44, -1.4, 1.4, 0.86],
@@ -575,7 +577,16 @@ static var _car_pick := 0
 const CAR_LEN := {"pack_compact": 4.0, "pack_hatchback": 4.25, "pack_sedan": 4.7, "pack_wagon": 4.6, "pack_coupe": 4.4, "pack_suv": 5.0,
 	"pack_offroad": 4.3, "pack_minivan": 4.8, "pack_pickup": 5.3, "A01": 4.6, "D04": 4.5, "car_suv": 4.6, "gclass": 4.7, "V03": 4.8,
 	"D06": 6.8, "car_truck": 6.2, "car_minibus": 6.4, "police_raptor": 5.9, "car_taxi": 4.3, "V04": 4.3, "bmw_e30": 4.33, "bmw_e36": 4.43,
-	"bmw_g80": 4.79, "bmw_e34": 4.72, "oldsmobile": 5.2, "muscle_car": 4.8, "classic_coupe": 4.7, "A06": 4.8, "A04": 4.7}
+	"bmw_g80": 4.79, "bmw_e34": 4.72, "oldsmobile": 5.2, "muscle_car": 4.8, "classic_coupe": 4.7, "A06": 4.8, "A04": 4.7,
+	"bus_coach": 12.25, "bus_kia": 7.27, "police_pickup": 5.42, "truck_dump": 7.95, "truck_water": 8.02}
+## تصاميم إبراهيم بدون عجلات: الرفعة عن الأرض، ونص قطر العجلة، والمحاور [مكانها على الطول، دبل؟]، ونص عرض المسار — كلها مقاسة من فتحات الرفارف
+const CAR_WHEELS := {
+	"bus_coach": {"lift": 0.28, "r": 0.5, "x": 1.12, "axles": [[-3.45, false], [3.1, true]]},
+	"bus_kia": {"lift": 0.21, "r": 0.4, "x": 0.98, "axles": [[-2.05, false], [1.95, true]]},
+	"police_pickup": {"lift": 0.33, "r": 0.4, "x": 0.84, "axles": [[-1.55, false], [1.55, false]]},
+	"truck_dump": {"lift": 0.19, "r": 0.5, "x": 1.1, "axles": [[-2.75, false], [1.45, true], [2.75, true]]},
+	"truck_water": {"lift": 0.19, "r": 0.5, "x": 1.1, "axles": [[-2.75, false], [2.35, true]]},
+}
 const CAR_FLIP := ["pack_sedan", "pack_coupe", "pack_suv", "pack_offroad", "pack_pickup"]
 const CAR_SIDE := {"oldsmobile": PI, "pack_compact": -PI / 2, "pack_hatchback": -PI / 2, "pack_wagon": PI, "pack_coupe": -PI / 2, "pack_suv": -PI / 2, "pack_offroad": -PI / 2, "pack_minivan": -PI / 2, "pack_pickup": PI, "D06": PI / 2}
 
@@ -602,6 +613,16 @@ static func _car_glb(kind: String, L: float, W: float) -> Dictionary:
 	L = float(CAR_LEN.get(code, L))
 	var f := fit_glb(g, L, -L * 0.5, false)
 	var res := {"node": f, "code": code, "len": L}
+	if CAR_WHEELS.has(code):
+		var cw: Dictionary = CAR_WHEELS[code]
+		var inner: Node3D = f.get_child(0)
+		inner.position.y += float(cw.lift)
+		var wr: float = cw.r
+		for ax in cw.axles:
+			for sx in [-1.0, 1.0]:
+				var w := wheel(wr, wr * 0.55, bool(ax[1]))
+				w.position = Vector3(sx * float(cw.x), wr, float(ax[0]))
+				f.add_child(w)
 	if CAR_NW.has(code):
 		var nw: Array = CAR_NW[code]
 		var wr: float = nw[0] * L / 4.6 if code != "D07" else nw[0]

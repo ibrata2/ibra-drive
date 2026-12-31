@@ -3,7 +3,7 @@ extends RefCounted
 ## حركة المرور: سيارات تمشي بالمسارات، تتبع اللي قدامها (IDM)، تغيّر مسار وتتجاوز،
 ## تشغّل الإشارة، تتفاعل ويه البوري، والاتجاه المعاكس على الجهة الثانية من الجزرة
 
-const KINDS := ["sedan", "sedan", "sedan", "taxi", "taxi", "suv", "suv", "pickup", "pickup", "kia_bus", "coaster", "kia_cargo", "oil_tanker", "lorry", "stuta", "ambulance"]
+const KINDS := ["sedan", "sedan", "sedan", "taxi", "taxi", "suv", "suv", "pickup", "pickup", "kia_bus", "coaster", "coach", "kia_cargo", "oil_tanker", "lorry", "lorry", "stuta", "ambulance"]
 const COLORS := [Color(0.92, 0.92, 0.92), Color(0.12, 0.12, 0.13), Color(0.7, 0.7, 0.72), Color(0.55, 0.08, 0.06), Color(0.15, 0.25, 0.45), Color(0.85, 0.83, 0.78)]
 
 var road: Road
@@ -61,7 +61,7 @@ func _place(c: Dictionary) -> void:
 	var root: Node3D = c.m.root
 	root.position = p
 	var yaw := road.heading(c.s) + (PI if c.dir < 0 else 0.0)
-	root.rotation = Vector3(atan(road.slope(c.s)) * c.dir, yaw - c.get("dvis", 0.0) * c.dir, 0)
+	root.rotation = Vector3(atan(road.slope(c.s)) * c.dir, yaw - c.get("dvis", 0.0) * c.dir + float(c.get("yaw_off", 0.0)), float(c.get("tilt", 0.0)))
 
 
 ## أقرب سيارة قدام بنفس المسار (يشمل التريلات)
@@ -126,6 +126,9 @@ func update(dt: float, player: TruckSim, trucks: Array) -> void:
 	for c in cars:
 		# منطقة السيطرة: كل السيارات تخفف وتطلع من المسار الأيسر
 		var v_des: float = c.v_des
+		if c.get("broken", false):
+			# عطلانة: توكف على الكتف
+			v_des = 0.0
 		# بعد البوري: يسرّع شوية حتى يبتعد عنك لحد ما يلكى مجال يفسح
 		c.yield_t = maxf(float(c.get("yield_t", 0.0)) - dt, 0.0)
 		if c.yield_t > 0.0:
@@ -151,7 +154,7 @@ func update(dt: float, player: TruckSim, trucks: Array) -> void:
 		c.s += c.v * dt * c.dir
 		# تغيير المسار للتجاوز
 		c.lc_t -= dt
-		if c.lc_t <= 0.0:
+		if c.lc_t <= 0.0 and not c.get("broken", false):
 			c.lc_t = rng.randf_range(1.5, 4.0)
 			var want := 0
 			var slow: bool = gap < 60.0 and lv < c.v_des * 0.9
@@ -196,6 +199,8 @@ func update(dt: float, player: TruckSim, trucks: Array) -> void:
 				c.blink_t = 2.5
 				c.honk_t = 0.0
 		var dt_d := Road.lane_center(c.lane)
+		if c.get("broken", false):
+			dt_d = Road.lane_center(Road.LANES - 1) + Road.LANE_W * 0.95
 		var prev_d: float = c.d
 		c.d = move_toward(c.d, dt_d, dt * 1.6)
 		c.dvis = clampf((c.d - prev_d) / maxf(c.v * dt, 0.01), -0.25, 0.25)
@@ -214,10 +219,72 @@ func update(dt: float, player: TruckSim, trucks: Array) -> void:
 			(c.m.siren[0] as MeshInstance3D).material_override = Models.mat(Color(1, 0.1, 0.1), 0, 0.3, 5.0 if on else 0.0)
 			(c.m.siren[1] as MeshInstance3D).material_override = Models.mat(Color(0.1, 0.3, 1), 0, 0.3, 0.0 if on else 5.0)
 		for i in c.m.brake.size():
-			(c.m.brake[i] as MeshInstance3D).material_override = Models.mat(Color(0.9, 0.06, 0.04), 0, 0.3, 3.0 if c.brake else 0.35)
+			var haz: bool = c.get("broken", false) and fmod(t * 1.4, 1.0) < 0.5
+			(c.m.brake[i] as MeshInstance3D).material_override = Models.mat(Color(0.9, 0.06, 0.04), 0, 0.3, 3.0 if (c.brake or haz) else 0.35)
+
+
+## سيارة انضربت: تتعوج وتتوسخ وتطلع دخان، وإذا الضربة قوية تعطل وتنسحب للكتف
+func damage(c: Dictionary, sev: float) -> void:
+	var first: bool = float(c.get("dmg", 0.0)) <= 0.0
+	c.dmg = clampf(float(c.get("dmg", 0.0)) + sev * 0.05, 0.0, 1.0)
+	var root: Node3D = c.m.root
+	if first:
+		# آثار الضربة على الجسم: طبقة غامقة مخدوشة فوك الصبغ
+		var ov := StandardMaterial3D.new()
+		ov.albedo_color = Color(0.12, 0.1, 0.08, 0.38)
+		ov.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		ov.roughness = 1.0
+		for mi in root.find_children("*", "MeshInstance3D", true, false):
+			(mi as MeshInstance3D).material_overlay = ov
+		c.tilt = rng.randf_range(-0.05, 0.05)
+		c.yaw_off = rng.randf_range(-0.06, 0.06)
+	if c.dmg > 0.3 and not c.get("broken", false):
+		c.broken = true
+		# تطلع برا المسارات (الكتف) حتى اللي وراها ما يوكف
+		c.lane = Road.LANES
+		var smoke := CPUParticles3D.new()
+		smoke.name = "smoke"
+		smoke.amount = 18
+		smoke.lifetime = 2.2
+		smoke.position = Vector3(0, 1.2, -float(c.len) * 0.38)
+		smoke.direction = Vector3(0, 1, 0)
+		smoke.spread = 18.0
+		smoke.initial_velocity_min = 0.6
+		smoke.initial_velocity_max = 1.4
+		smoke.gravity = Vector3(0, 0.25, 0)
+		smoke.scale_amount_min = 0.6
+		smoke.scale_amount_max = 1.4
+		var sm := SphereMesh.new()
+		sm.radius = 0.35
+		sm.height = 0.7
+		sm.radial_segments = 6
+		sm.rings = 3
+		var smat := StandardMaterial3D.new()
+		smat.albedo_color = Color(0.25, 0.24, 0.23, 0.45)
+		smat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		smat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		sm.material = smat
+		smoke.mesh = sm
+		root.add_child(smoke)
+
+
+func _clear_damage(c: Dictionary) -> void:
+	if float(c.get("dmg", 0.0)) <= 0.0:
+		return
+	c.dmg = 0.0
+	c.broken = false
+	c.tilt = 0.0
+	c.yaw_off = 0.0
+	var root: Node3D = c.m.root
+	for mi in root.find_children("*", "MeshInstance3D", true, false):
+		(mi as MeshInstance3D).material_overlay = null
+	var sk := root.get_node_or_null("smoke")
+	if sk:
+		sk.queue_free()
 
 
 func _recycle(c: Dictionary, player: TruckSim) -> void:
+	_clear_damage(c)
 	var ahead := rng.randf() < 0.72
 	if c.dir > 0:
 		c.s = player.s + (rng.randf_range(650.0, 1200.0) if ahead else rng.randf_range(-320.0, -250.0))

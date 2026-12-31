@@ -87,6 +87,7 @@ func _ready() -> void:
 	test_mode = TGame.arg("test") != "" or TGame.arg("legends-test") != ""
 	_build_world()
 	_spawn()
+	_road_music.call_deferred()
 	_build_ui()
 	_setup_env()
 	if ai:
@@ -566,6 +567,24 @@ func _handle_actions() -> void:
 		_interact()
 
 
+## موسيقى الطريق حسب المنطقة والوقت (نهار/ليل)، أوطى من موسيقى القائمة حتى يبين المحرك
+const ROAD_MUSIC := {"center": "center", "south": "south", "marsh": "south", "desert": "desert", "north": "north", "mountain": "mountain"}
+
+
+func _road_music() -> void:
+	if test_mode or not get_parent() or not get_parent().has_method("music"):
+		return
+	var reg: String = ROAD_MUSIC.get(str(trip.get("biome", "center")), "center")
+	var hr := float(trip.get("hour", 12.0))
+	var night := hr >= 19.0 or hr < 5.5
+	var order := ["night", "day"] if night else ["day", "night"]
+	for tod in order:
+		var f := "road_%s_%s.ogg" % [reg, tod]
+		if ResourceLoader.exists("res://truck/sounds/" + f):
+			get_parent().call("music", f, -5.0)
+			return
+
+
 func _toggle_pause() -> void:
 	paused = not paused
 	# وقت الإيقاف يسكت صوت المحرك والبوري والمطر وكل شي، ويرجع وقت المتابعة
@@ -830,6 +849,7 @@ func _collisions(dt: float) -> void:
 					c.v = ts.v + 1.0
 					c.s = ts.rect_s_max() + c.len * 0.5 + 0.2
 					ts.v -= dv * 0.12
+					traffic.damage(c, dv * 3.6 * 0.3)
 					if ts == player and hit_cd <= 0.0:
 						ts.impact(dv * 3.6 * 0.3, 0)
 						hit_cd = 0.5
@@ -838,6 +858,7 @@ func _collisions(dt: float) -> void:
 				var push := signf(c.d - ts.d)
 				c.d += push * 0.15
 				if ts == player and hit_cd <= 0.0:
+					traffic.damage(c, 4.0)
 					ts.impact(4.0, 1)
 					hit_cd = 0.8
 	# اللاعب ويه المنافس

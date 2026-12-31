@@ -310,8 +310,9 @@ var on_hit: Callable
 
 
 func hit_wall(sev: float) -> void:
-	health = maxf(health - sev * 0.004, 0.0)
-	cargo_hp = maxf(cargo_hp - sev * 0.006 * fragile, 0.0)
+	# التريلة قوية: تتحمل ضربات هواي قبل ما تتضرر الحمولة
+	health = maxf(health - sev * 0.0015, 0.0)
+	cargo_hp = maxf(cargo_hp - sev * 0.002 * fragile, 0.0)
 	v *= clampf(1.0 - sev * 0.01, 0.85, 1.0)
 	if on_hit.is_valid():
 		on_hit.call(sev, 1)
@@ -319,8 +320,8 @@ func hit_wall(sev: float) -> void:
 
 func impact(dv: float, kind := 0) -> void:
 	var sev := absf(dv)
-	health = maxf(health - sev * 0.006, 0.0)
-	cargo_hp = maxf(cargo_hp - sev * 0.012 * (0.4 + fragile), 0.0)
+	health = maxf(health - sev * 0.002, 0.0)
+	cargo_hp = maxf(cargo_hp - sev * 0.0035 * (0.4 + fragile), 0.0)
 	if on_hit.is_valid():
 		on_hit.call(sev, kind)
 

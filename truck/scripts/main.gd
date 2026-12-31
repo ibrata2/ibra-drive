@@ -42,10 +42,14 @@ var _mus: AudioStreamPlayer
 var _mus_file := ""
 
 
-func music(file: String) -> void:
+var _mus_off := 0.0
+
+
+func music(file: String, db_offset := 0.0) -> void:
 	if file == _mus_file:
 		return
 	_mus_file = file
+	_mus_off = db_offset
 	var old := _mus
 	_mus = null
 	if old:
@@ -62,7 +66,7 @@ func music(file: String) -> void:
 	_mus = AudioStreamPlayer.new()
 	_mus.stream = st
 	add_child(_mus)
-	var target := music_db()
+	var target := music_db() + _mus_off
 	_mus.volume_db = -40.0
 	_mus.play()
 	create_tween().tween_property(_mus, "volume_db", target, 1.5)
@@ -75,7 +79,7 @@ func music_db() -> float:
 
 func music_volume_changed() -> void:
 	if _mus:
-		_mus.volume_db = music_db()
+		_mus.volume_db = music_db() + _mus_off
 
 
 func _swap(n: Node) -> void:
