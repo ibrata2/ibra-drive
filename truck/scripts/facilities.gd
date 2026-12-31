@@ -91,7 +91,10 @@ func _stripe(s: float, d: float, len_s: float, w: float, col: Color, yaw := 0.0)
 
 
 func _person(kind: String, s: float, d: float, yaw: float, state: String) -> Dictionary:
-	var p := Models.person(kind)
+	# الجالس يبقى بالموديل المتحرك (يكعد على التخت)، والباقين بتصاميمك الحقيقية
+	var p := Models.person(kind, state != "sit")
+	if p.get("static", false) and state in ["walk", "work"]:
+		state = "idle"
 	p.root.set_meta("dyn", true)
 	_place(p.root, s, d, yaw, 0.04)
 	var e := {"p": p, "state": state, "t": randf() * 10.0, "home": p.root.position, "s": s, "d": d}
@@ -174,88 +177,264 @@ func _ramp(id: String, kind: String, s_a: float, s_b: float, gap: float, t_in :=
 
 
 # ================================================================== محطة البانزين
+## المحطة على جنب يمين المخرج: التريلة تطلع من المسار وتدخل تحت المظلة (مسارين بين جزر المضخات)،
+## وبعدها ورشة التصليح بنفس الخط. مسار المخرج يبقى فارغ للي يمرون.
+const FUEL_OFF := 12.5
+
+
 func fuel_station(id: String, s_a: float, name: String) -> Dictionary:
 	_begin()
-	var r := _ramp(id, "fuel", s_a, s_a + 640.0, 34.0, 140.0, 260.0)
+	var r := _ramp(id, "fuel", s_a, s_a + 720.0, 34.0, 140.0, 240.0)
 	var mid := s_a + 260.0
 	var dr := road.ramp_d(r, mid)
-	for k in 3:
-		_prop("canisters", mid + 30.0 + k * 1.2, dr + 14.0, k * 0.7)
-	_prop("pallets", mid + 36.0, dr + 16.0, 0.4)
-	_prop("pallets", mid + 36.0, dr + 18.0, 1.2)
-	var f := {"type": "fuel", "id": id, "ramp": r, "bay": [mid - 14.0, mid + 10.0], "name": name}
-	# التبليط وجزر المضخات
-	_paved(mid - 120.0, mid + 120.0, dr - 12.0, dr + 26.0)
+	var off := FUEL_OFF
+	var dc := dr + off
+	r.pocket = {"a": mid - 75.0, "b": mid - 24.0, "c": mid + 70.0, "e": mid + 125.0, "off": off}
+	# سيارات الناس توكف قدام السوبر ماركت (أبعد من مسار التريلات)
+	r.car_pocket = {"a": mid - 95.0, "b": mid - 35.0, "c": mid + 72.0, "e": mid + 132.0, "off": off + 9.0}
+	r.car_stop = [mid + 16.0, mid + 34.0]
+	r.wide = off + 30.0
+	var f := {"type": "fuel", "id": id, "ramp": r, "bay": [mid - 14.0, mid + 10.0], "shop_bay": [mid + 40.0, mid + 66.0], "name": name}
+	# التبليط: المخرج والمحطة والورشة والمحل
+	_paved(mid - 130.0, mid + 140.0, dr - 12.0, dc + 30.0)
 	var can := Node3D.new()
-	_place(can, mid, dr)
-	# المظلة على أعمدة مع إضاءة قوية
+	_place(can, mid, dc)
 	var white := Models.mat(Color(0.95, 0.95, 0.95), 0.2, 0.4)
 	var green := Models.mat(Color(0.05, 0.5, 0.25), 0.2, 0.4)
 	Models.box(can, Vector3(16.0, 0.9, 36.0), Vector3(0, 7.2, 0), white)
 	roofs.append([can.position, Vector2(8.0, 18.0), can.position.y + 6.7, can.rotation.y])
 	Models.box(can, Vector3(16.05, 0.35, 36.05), Vector3(0, 6.9, 0), green)
-	for x in [-6.0, 6.0]:
+	for x in [-7.6, 7.6]:
 		for z in [-14.0, 0.0, 14.0]:
 			Models.box(can, Vector3(0.5, 6.8, 0.5), Vector3(x, 3.4, z), white)
-	for z in [-12.0, -4.0, 4.0, 12.0]:
-		Models.box(can, Vector3(14.0, 0.05, 1.2), Vector3(0, 6.7, z), Models.mat(Color(1, 1, 0.95), 0, 0.2, 2.2))
-	# جزر المضخات برصيف عالي
-	for x in [-6.9, 6.9]:
-		var isl := Models.box(can, Vector3(1.6, 0.22, 22.0), Vector3(x, 0.11, 0), Models.mat(Color(0.75, 0.72, 0.66), 0, 0.8))
+	# إضاءة المظلة: ألواح بيضاء قوية تبين من بعيد بالليل
+	for z in [-14.0, -7.0, 0.0, 7.0, 14.0]:
+		Models.box(can, Vector3(14.0, 0.05, 1.2), Vector3(0, 6.7, z), Models.mat(Color(1, 1, 0.95), 0, 0.2, 3.0))
+	for z in [-9.0, 9.0]:
+		_light(can.to_global(Vector3(0, 6.2, z)), 3.2, Color(1.0, 0.97, 0.9))
+	# جزرة بالنص بين المسارين وجزرتين على الجوانب، فوكها المضخات
+	for x in [-5.0, 0.0, 5.0]:
+		var isl := Models.box(can, Vector3(1.2, 0.22, 22.0), Vector3(x, 0.11, 0), Models.mat(Color(0.75, 0.72, 0.66), 0, 0.8))
 		isl.name = "island"
 		for z in [-7.0, 0.0, 7.0]:
 			var pump := Node3D.new()
 			pump.position = Vector3(x, 0.22, z)
 			can.add_child(pump)
-			Models.box(pump, Vector3(0.9, 1.9, 0.7), Vector3(0, 0.95, 0), white)
-			Models.box(pump, Vector3(0.92, 0.5, 0.72), Vector3(0, 1.65, 0), green)
-			Models.box(pump, Vector3(0.6, 0.35, 0.02), Vector3(0, 1.25, -0.37), Models.mat(Color(0.1, 0.9, 0.4), 0, 0.3, 1.0))
-			Models.box(pump, Vector3(0.6, 0.35, 0.02), Vector3(0, 1.25, 0.37), Models.mat(Color(0.1, 0.9, 0.4), 0, 0.3, 1.0))
-			Models.cyl(pump, 0.03, 1.1, Vector3(-0.5, 0.9, 0), Models.mat(Color(0.05, 0.05, 0.05)), Vector3(0, 0, 0.2), 6)
-	# خطوط التوقف ومربع التعبئة
-	_stripe(mid - 2.0, dr, 0.4, Road.RAMP_W, Color(1, 1, 1), 0.0)
-	_stripe(f.bay[0], dr, 0.3, Road.RAMP_W, Color(1, 0.85, 0.1))
-	_stripe(f.bay[1], dr, 0.3, Road.RAMP_W, Color(1, 0.85, 0.1))
-	# المحل والحمامات
+			Models.box(pump, Vector3(0.8, 1.9, 0.6), Vector3(0, 0.95, 0), white)
+			Models.box(pump, Vector3(0.82, 0.5, 0.62), Vector3(0, 1.65, 0), green)
+			Models.box(pump, Vector3(0.02, 0.35, 0.5), Vector3(-0.41, 1.25, 0), Models.mat(Color(0.1, 0.9, 0.4), 0, 0.3, 1.0))
+			Models.box(pump, Vector3(0.02, 0.35, 0.5), Vector3(0.41, 1.25, 0), Models.mat(Color(0.1, 0.9, 0.4), 0, 0.3, 1.0))
+			Models.cyl(pump, 0.03, 1.1, Vector3(0, 0.9, -0.35), Models.mat(Color(0.05, 0.05, 0.05)), Vector3(0.2, 0, 0), 6)
+	# خطوط مربع التعبئة بالمسارين
+	for x in [-2.1, 2.1]:
+		_stripe(f.bay[0], dc + x, 0.3, 3.4, Color(1, 0.85, 0.1))
+		_stripe(f.bay[1], dc + x, 0.3, 3.4, Color(1, 0.85, 0.1))
+	# أسهم على الأرض: المحطة يمين
+	for k in 3:
+		_stripe(mid - 95.0 + k * 6.0, dr + 2.1, 2.4, 0.35, Color(1, 1, 1), 0.5)
+	# ================= ورشة التصليح والبنچر (تدخلها التريلة من قدام وتطلع من ورا)
+	var ws_s: float = (f.shop_bay[0] + f.shop_bay[1]) * 0.5
+	var ws := Node3D.new()
+	_place(ws, ws_s, road.ramp_d(r, ws_s) + off)
+	var wall_m := Models.mat(Color(0.78, 0.76, 0.72), 0, 0.85)
+	var blue := Models.mat(Color(0.1, 0.25, 0.55), 0.2, 0.5)
+	for x in [-6.4, 6.4]:
+		Models.box(ws, Vector3(0.4, 6.5, 28.0), Vector3(x, 3.25, 0), wall_m)
+	Models.box(ws, Vector3(13.4, 0.5, 28.6), Vector3(0, 6.75, 0), Models.mat(Color(0.55, 0.56, 0.58), 0.6, 0.45))
+	Models.box(ws, Vector3(13.4, 1.0, 0.3), Vector3(0, 6.1, -14.2), blue)
+	roofs.append([ws.position, Vector2(6.6, 14.0), ws.position.y + 6.4, ws.rotation.y])
+	var ws_lb := Models.label(ws, "ورشة تصليح • بنچر • تبديل دهن", Vector3(0, 6.1, -14.4), 110, Color.WHITE, Vector3(0, PI, 0), 0.012)
+	ws_lb.shaded = false
+	var ws_lb2 := Models.label(ws, "ورشة تصليح التريلات", Vector3(-6.65, 4.6, 0), 130, Color(1, 0.9, 0.3), Vector3(0, -PI / 2, 0), 0.014)
+	ws_lb2.shaded = false
+	for z in [-8.0, 0.0, 8.0]:
+		Models.box(ws, Vector3(10.0, 0.05, 0.5), Vector3(0, 6.45, z), Models.mat(Color(1, 1, 0.95), 0, 0.2, 2.6))
+	_light(ws.to_global(Vector3(0, 5.6, 0)), 2.6, Color(1.0, 0.95, 0.85))
+	# عدة الشغل: تايرات مرصوصة، صندوق عدة، جك، برميل دهن
+	var tire_m := Models.mat(Color(0.05, 0.05, 0.05), 0, 0.9)
+	for k in 5:
+		Models.cyl(ws, 0.52, 0.32, Vector3(5.3, 0.16 + k * 0.33, -10.0), tire_m, Vector3.ZERO, 14)
+		Models.cyl(ws, 0.52, 0.32, Vector3(5.3, 0.16 + k * 0.33, -8.8), tire_m, Vector3.ZERO, 14)
+	Models.box(ws, Vector3(0.6, 1.0, 1.4), Vector3(5.6, 0.5, 4.0), Models.mat(Color(0.75, 0.1, 0.08), 0.4, 0.5))
+	Models.box(ws, Vector3(0.7, 0.3, 0.5), Vector3(-5.6, 0.15, 6.0), Models.mat(Color(0.9, 0.7, 0.05), 0.4, 0.5))
+	Models.cyl(ws, 0.3, 0.9, Vector3(5.6, 0.45, 9.0), Models.mat(Color(0.1, 0.3, 0.6), 0.3, 0.5), Vector3.ZERO, 12)
+	f.mechanic = _person("mechanic", ws_s - 3.0, road.ramp_d(r, ws_s) + off + 4.6, -PI / 2, "idle")
+	# ================= السوبر ماركت والحمامات
 	var shop := Node3D.new()
-	_place(shop, mid + 30.0, dr + 20.0, PI / 2)
+	_place(shop, mid + 25.0, dc + 21.0, PI / 2)
 	Models.box(shop, Vector3(18.0, 4.2, 9.0), Vector3(0, 2.1, 0), Models.mat(Color(0.88, 0.86, 0.8), 0, 0.8))
 	Models.box(shop, Vector3(18.2, 0.7, 9.2), Vector3(0, 4.4, 0), green)
 	Models.box(shop, Vector3(12.0, 2.2, 0.06), Vector3(0, 1.6, 4.52), Models.glass())
-	Models.label(shop, "سوبر ماركت • حمامات • مصلى", Vector3(0, 4.4, 4.62), 90, Color.WHITE, Vector3.ZERO, 0.012).shaded = false
-	# برج الإعلان والأسعار
+	Models.box(shop, Vector3(12.0, 2.2, 0.06), Vector3(0, 1.6, -4.52), Models.mat(Color(1, 0.95, 0.8), 0, 0.3, 1.2))
+	Models.label(shop, "سوبر ماركت • حمامات • مصلى", Vector3(0, 4.4, -4.62), 90, Color.WHITE, Vector3(0, PI, 0), 0.012).shaded = false
+	_light(shop.to_global(Vector3(0, 3.6, -6.0)), 2.2, Color(1.0, 0.92, 0.75))
+	# برج الإعلان والأسعار (مضوي)
 	var tw := Node3D.new()
 	_place(tw, s_a + 60.0, Road.edge_right() + 9.0)
 	Models.box(tw, Vector3(0.6, 9.0, 0.6), Vector3(0, 4.5, 0), white)
-	Models.box(tw, Vector3(3.6, 4.6, 0.5), Vector3(0, 9.6, 0), green)
+	Models.box(tw, Vector3(3.6, 4.6, 0.5), Vector3(0, 9.6, 0), Models.mat(Color(0.05, 0.5, 0.25), 0.2, 0.4, 0.6))
 	var l1 := Models.label(tw, name, Vector3(0, 11.0, 0.27), 90, Color.WHITE, Vector3.ZERO, 0.012)
 	l1.shaded = false
 	var l2 := Models.label(tw, "ديزل 400\nبنزين 650", Vector3(0, 9.1, 0.27), 80, Color(1, 0.9, 0.3), Vector3.ZERO, 0.012)
 	l2.shaded = false
-	# عامل المحطة + سيارات زبائن
-	f.attendant = _person("attendant", mid - 6.0, dr + 5.9, -PI / 2, "idle")
-	_person("driver", mid + 26.0, dr + 13.0, PI, "idle")
+	# عامل المحطة واقف على الجزرة + زباين وسيارات واكفة قدام المحل
+	f.attendant = _person("attendant", mid - 4.0, dc + 5.0, -PI / 2, "idle")
+	f.attendant.p.root.position.y += 0.22
+	_person("driver", mid + 22.0, dc + 15.5, PI / 2, "idle")
 	for i in 3:
 		var c := Models.car(["sedan", "taxi", "pickup"][i], [Color(0.75, 0.75, 0.78), Color.WHITE, Color(0.85, 0.85, 0.82)][i])
-		_place(c.root, mid - 8.0 + i * 8.0, dr + 12.0 + (i % 2) * 0.5)
-	for s in [mid - 55.0, mid + 55.0]:
-		_lamp(s, dr + 6.0)
-	_lamp(mid + 20.0, dr + 24.0)
-	# قناني غاز مرصوصة يم المحل، كومبريسر هوا للتايرات، صناديق كهرباء وبراميل
+		_place(c.root, mid + 40.0 + i * 7.0, dc + 15.5, 0.0)
+	for ss in [mid - 60.0, mid + 90.0]:
+		_lamp(ss, dr - 6.0)
+	_lamp(mid + 100.0, dc + 10.0)
+	_lamp(mid - 40.0, dc + 12.0)
+	# قناني غاز، كومبريسر هوا، صناديق كهرباء وبراميل يم المحل
 	for i in 10:
-		_prop("propane_tank", mid + 20.0 + (i % 5) * 0.45, dr + 15.2 + (i / 5) * 0.45, randf() * TAU, 1.6)
-	_prop("old_military_compressor", mid + 14.0, dr + 15.5, PI / 2, 1.2)
-	_prop("utility_box_01", mid + 39.0, dr + 15.4, PI, 1.5)
-	_prop("utility_box_01", mid + 40.2, dr + 15.4, PI, 1.5)
+		_prop("propane_tank", mid + 12.0 + (i % 5) * 0.45, dc + 17.0 + (i / 5) * 0.45, randf() * TAU, 1.6)
+	_prop("old_military_compressor", mid + 8.0, dc + 16.5, PI / 2, 1.2)
+	for k in 3:
+		_prop("canisters", mid + 36.0 + k * 1.2, dc + 26.5, k * 0.7)
+	_prop("pallets", mid + 38.0, dc + 28.0, 0.4)
+	_prop("utility_box_01", mid + 13.0, dc + 26.0, PI, 1.5)
+	_prop("utility_box_01", mid + 14.2, dc + 26.0, PI, 1.5)
 	for i in 4:
-		_prop("barrel_03", mid - 40.0 + i * 0.75, dr + 22.0, randf() * TAU, 1.0)
+		_prop("barrel_03", mid - 40.0 + i * 0.75, dc + 22.0, randf() * TAU, 1.0)
 	# لوحات قبل المخرج
 	wb.sign(s_a - 900.0, Road.edge_right() + 4.0, [["محطة وقود", 120], ["1 كم", 110]], Color(0.05, 0.38, 0.6), 4.6, 2.6)
 	wb.sign(s_a - 400.0, Road.edge_right() + 4.0, [["محطة وقود", 120], ["500 م", 110]], Color(0.05, 0.38, 0.6), 4.6, 2.6)
-	wb.sign(s_a + 40.0, Road.edge_right() + 4.0, [["⬈ مخرج", 130], ["وقود • خدمات", 90]], Color(0.05, 0.38, 0.6), 4.6, 2.6)
+	wb.sign(s_a + 40.0, Road.edge_right() + 4.0, [["⬈ مخرج", 130], ["وقود • تصليح • خدمات", 80]], Color(0.05, 0.38, 0.6), 4.6, 2.6)
 	_end()
 	items.append(f)
 	return f
+
+
+# ================================================================== بياعين على جانب الطريق
+## بسطة يمين الطريق بمخرج قصير (توكف عليها وتشتري جكاير وحب ونساتل ورقي)، وبسطات على الجهة الثانية للزينة
+func vendor_stop(id: String, s_a: float, goods := "all") -> Dictionary:
+	_begin()
+	var r := road.add_ramp(id, "vendor", s_a, s_a + 460.0, 10.0, 100.0, 120.0, true, false)
+	r.wide = 14.0
+	var mid := s_a + 220.0
+	var dr := road.ramp_d(r, mid)
+	r.car_stop = [mid + 20.0, mid + 34.0]
+	wb.add_pad(s_a + 60.0, s_a + 400.0, Road.edge_right() + 1.0, dr + 22.0)
+	var f := {"type": "vendor", "id": id, "ramp": r, "bay": [mid - 16.0, mid + 16.0], "name": "بسطة على الطريق"}
+	_paved(mid - 60.0, mid + 60.0, dr + 4.3, dr + 12.0, Color(0.42, 0.38, 0.32), 0.03, false)
+	_stall_row(mid, dr + 8.0, 1.0, goods)
+	wb.sign(s_a - 500.0, Road.edge_right() + 4.0, [["بسطة • جاي • رقي", 100], ["500 م", 110]], Color(0.35, 0.3, 0.1), 4.6, 2.4)
+	_end()
+	items.append(f)
+	return f
+
+
+## صف بسطات: رقي، كشك جاي وجكاير، ميز حب ونساتل، مع البياعين والكلوبات
+func _stall_row(mid: float, d: float, side: float, goods := "all") -> void:
+	var yaw := PI if side > 0.0 else 0.0
+	var melons := _prop("melon_stall", mid - 9.0, d + side * 0.6, yaw, 1.0)
+	_kiosk_lit(mid + 1.0, d + side * 0.8, yaw, "جاي • جكاير")
+	# ميز الحب والنساتل: أكياس جوت ملونة وصواني
+	var tb := Node3D.new()
+	_place(tb, mid + 10.0, d)
+	tb.rotation.y += yaw
+	Models.box(tb, Vector3(2.6, 0.08, 1.1), Vector3(0, 0.85, 0), Models.mat(Color(0.5, 0.34, 0.2), 0, 0.8))
+	for x in [-1.2, 1.2]:
+		for z in [-0.5, 0.5]:
+			Models.box(tb, Vector3(0.07, 0.85, 0.07), Vector3(x, 0.42, z), Models.mat(Color(0.35, 0.24, 0.14)))
+	var sack_cols := [Color(0.85, 0.75, 0.5), Color(0.25, 0.2, 0.15), Color(0.75, 0.55, 0.25), Color(0.9, 0.85, 0.75), Color(0.55, 0.35, 0.2)]
+	for k in 5:
+		Models.cyl(tb, 0.22, 0.3, Vector3(-1.0 + k * 0.5, 1.04, 0.0), Models.mat(Color(0.7, 0.6, 0.42), 0, 0.95), Vector3.ZERO, 10)
+		Models.sphere(tb, 0.2, Vector3(-1.0 + k * 0.5, 1.2, 0.0), Models.mat(sack_cols[k], 0, 0.9), 8)
+	# مظلة قماش
+	Models.box(tb, Vector3(3.2, 0.05, 2.0), Vector3(0, 2.3, 0), Models.mat(Color(0.8, 0.15, 0.1), 0, 0.9))
+	for x in [-1.5, 1.5]:
+		Models.box(tb, Vector3(0.05, 2.3, 0.05), Vector3(x, 1.15, -0.9), Models.mat(Color(0.3, 0.3, 0.3), 0.6, 0.5))
+	var lb := Models.label(tb, "حب • نساتل • كرزات", Vector3(0, 2.0, -1.0), 60, Color(1, 0.95, 0.6), Vector3(0, PI, 0), 0.008)
+	lb.shaded = false
+	lb.outline_size = 8
+	# كلوبات معلقة على حبل (تضوي بالليل)
+	for k in 7:
+		Models.sphere(tb, 0.09, Vector3(-1.5 + k * 0.5, 2.22, -0.95), Models.mat(Color(1, 0.85, 0.5), 0, 0.2, 4.5), 6)
+	_light(tb.to_global(Vector3(0, 2.0, -1.6)), 1.8, Color(1.0, 0.8, 0.5))
+	if melons:
+		_light(melons.to_global(Vector3(0, 2.2, 1.6)), 1.4, Color(1.0, 0.85, 0.6))
+	# البياعين واقفين قدام البسطات
+	_person("vendor", mid - 9.0, d - side * 1.6, yaw, "idle")
+	_person("tea_seller", mid + 1.0, d - side * 1.4, yaw, "idle")
+	_person("driver", mid + 10.0, d - side * 1.5, yaw, "idle")
+	# صندوق ثلج (ماي بارد)
+	var ice := Node3D.new()
+	_place(ice, mid + 4.5, d)
+	Models.box(ice, Vector3(0.9, 0.6, 0.6), Vector3(0, 0.3, 0), Models.mat(Color(0.2, 0.45, 0.85), 0, 0.5))
+	Models.box(ice, Vector3(0.92, 0.08, 0.62), Vector3(0, 0.62, 0), Models.mat(Color(0.95, 0.95, 0.95), 0, 0.5))
+
+
+## بسطات للزينة على الجهة الثانية من الطريق (ما توكف عليها، بس تشوفها وانت ماشي)
+func far_side_stalls(list: Array) -> void:
+	_begin()
+	for ss in list:
+		var d := -(Road.edge_right() + Road.SHOULDER + 9.0)
+		wb.add_pad(ss - 40.0, ss + 40.0, d - 10.0, d + 6.0)
+		_paved(ss - 30.0, ss + 30.0, d - 4.0, d + 4.0, Color(0.42, 0.38, 0.32), 0.03, false)
+		_stall_row(ss, d, -1.0)
+		# سيارة واكفة يم البسطة
+		var c := Models.car(["pickup", "sedan", "kia_cargo"][int(ss) % 3], Color(0.85, 0.85, 0.82))
+		_place(c.root, ss + 22.0, d + 2.5, PI)
+	_end()
+
+
+## الحياة بالبر: قطيع غنم ويه الراعي، جمال بالبادية، عربانة حمار بالقرى، وتناكي ماي وستلايتات
+func countryside(biome: String, spots: Array) -> void:
+	_begin()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = int(spots.size() * 77 + biome.length())
+	for k in spots.size():
+		var ss: float = spots[k]
+		var side := 1.0 if k % 2 == 0 else -1.0
+		var d0 := side * (Road.edge_right() + rng.randf_range(38.0, 70.0))
+		if biome in ["desert"] or (biome == "south" and k % 3 == 1):
+			for i in 4:
+				_prop("camel", ss + rng.randf_range(-14.0, 14.0), d0 + rng.randf_range(-8.0, 8.0), rng.randf() * TAU, 1.0)
+		else:
+			for i in 9:
+				_prop("sheep", ss + rng.randf_range(-12.0, 12.0), d0 + rng.randf_range(-7.0, 7.0), rng.randf() * TAU, rng.randf_range(0.9, 1.05))
+		_person("shepherd", ss + 6.0, d0 - side * 8.0, (PI / 2) * -side, "idle")
+		if biome in ["south", "center"] and k % 2 == 1:
+			_prop("donkey_cart", ss - 30.0, side * (Road.edge_right() + Road.SHOULDER + 6.0), 0.0 if side > 0 else PI, 1.0)
+		# بيت ريفي بتانكي ماي وستلايت
+		var hd := side * (Road.edge_right() + rng.randf_range(80.0, 110.0))
+		var h := Node3D.new()
+		_place(h, ss + 40.0, hd, rng.randf_range(-0.2, 0.2))
+		Models.box(h, Vector3(9.0, 3.4, 8.0), Vector3(0, 1.7, 0), Models.mat(Color(0.82, 0.74, 0.6), 0, 0.9))
+		Models.box(h, Vector3(9.3, 0.4, 8.3), Vector3(0, 3.55, 0), Models.mat(Color(0.7, 0.62, 0.5), 0, 0.9))
+		var tk := Models.prop("roof_tank")
+		if tk:
+			tk.position = Vector3(2.5, 3.75, 1.5)
+			h.add_child(tk)
+		var sd := Models.prop("sat_dish")
+		if sd:
+			sd.position = Vector3(-2.8, 3.75, -2.0)
+			sd.rotation.y = PI * 0.8
+			h.add_child(sd)
+	_end()
+
+
+## كشك (تصميمك) بضوء: لمبة فلورسنت قدامه + ضوء حقيقي بالليل حتى ينشاف من الطريق
+func _kiosk_lit(s: float, d: float, yaw: float, sign_txt := "") -> Node3D:
+	var k := _prop("tea_kiosk", s, d, yaw, 1.0)
+	if k == null:
+		return null
+	Models.box(k, Vector3(2.0, 0.06, 0.06), Vector3(0, 2.12, 1.32), Models.mat(Color(0.9, 1.0, 0.95), 0, 0.2, 5.0))
+	if sign_txt != "":
+		var lb := Models.label(k, sign_txt, Vector3(0, 2.45, 1.32), 70, Color(1, 0.9, 0.4), Vector3.ZERO, 0.008)
+		lb.shaded = false
+		lb.outline_size = 10
+	_light(k.to_global(Vector3(0, 2.0, 2.2)), 1.8, Color(0.95, 1.0, 0.92))
+	return k
+
+
+## ضوء حقيقي بالليل (يدخل بمجموعة الأضواء القريبة من الكاميرا)
+func _light(pos: Vector3, energy := 2.2, col := Color(1.0, 0.82, 0.55)) -> void:
+	lamp_posts.append({"pos": pos, "e": energy, "col": col})
 
 
 # ================================================================== الاستراحة والمطعم
@@ -265,24 +444,36 @@ func rest_stop(id: String, s_a: float) -> Dictionary:
 	var mid := s_a + 310.0
 	var dr := road.ramp_d(r, mid)
 	var f := {"type": "rest", "id": id, "ramp": r, "bay": [mid - 18.0, mid + 18.0], "name": "استراحة ومطعم الطريق"}
+	# الكراج على جنب: التريلة تطلع من مسار المخرج وتصف ويه التريلات الواكفة (مو بالطريق الضيق)
+	var off := 12.0
+	var dc := dr + off
+	r.pocket = {"a": mid - 85.0, "b": mid - 25.0, "c": mid + 22.0, "e": mid + 80.0, "off": off}
+	# سيارات الناس تصف بموقف السيارات قدام المطعم
+	r.car_pocket = {"a": mid - 100.0, "b": mid - 58.0, "c": mid + 42.0, "e": mid + 100.0, "off": 27.0}
+	r.car_stop = [mid - 30.0, mid + 30.0]
+	r.wide = 50.0
 	_paved(mid - 150.0, mid + 150.0, dr - 10.0, dr + 34.0, Color(0.2, 0.2, 0.21))
 	# مقرنص قدام المطعم
 	_paved(mid - 30.0, mid + 30.0, dr + 34.0, dr + 46.0, Color(0.62, 0.55, 0.45), 0.08, false)
-	# مواقف التريلات مخططة بزاوية
-	for i in 9:
-		var ss := mid - 90.0 + i * 20.0
-		_stripe(ss, dr + 16.0, 18.0, 0.15, Color(1, 1, 1), 0.45)
-	_stripe(f.bay[0], dr, 0.3, Road.RAMP_W, Color(1, 0.85, 0.1))
-	_stripe(f.bay[1], dr, 0.3, Road.RAMP_W, Color(1, 0.85, 0.1))
-	# تريلات واقفة
-	for i in 3:
-		var t := Models.tractor([Color(0.1, 0.25, 0.6), Color(0.85, 0.85, 0.85), Color(0.15, 0.4, 0.2)][i])
-		var tr := Models.trailer(["box", "flatbed", "tanker"][i], "cement")
+	# مواقف التريلات: خطوط طولية بين الصفوف ومربع مكانك
+	for x in [-4.2, 0.0, 4.2, 8.6]:
+		_stripe(mid, dc + x, 200.0, 0.15, Color(1, 1, 1))
+	for x in [-2.1, 2.1]:
+		_stripe(f.bay[0], dc + x, 0.3, 3.8, Color(1, 0.85, 0.1))
+		_stripe(f.bay[1], dc + x, 0.3, 3.8, Color(1, 0.85, 0.1))
+	for k in 3:
+		_stripe(mid - 105.0 + k * 6.0, dr + 2.1, 2.4, 0.35, Color(1, 1, 1), 0.5)
+	# تريلات واكفة: صف كامل جنب مكانك، ووحدة قبل ووحدة بعد بنفس الصف
+	var parked := [[mid - 8.0, dc + 6.5], [mid + 32.0, dc + 6.5], [mid - 48.0, dc + 6.5], [mid - 130.0, dc + 2.1], [mid + 112.0, dc + 2.1], [mid + 112.0, dc - 2.1]]
+	var cols := [Color(0.1, 0.25, 0.6), Color(0.85, 0.85, 0.85), Color(0.15, 0.4, 0.2), Color(0.6, 0.1, 0.1), Color(0.9, 0.75, 0.2), Color(0.3, 0.3, 0.32)]
+	for i in parked.size():
+		var t := Models.tractor(cols[i], [0, 12, 1, 15, 2, 0][i])
+		var tr := Models.trailer(["box", "flatbed", "tanker", "box", "flatbed", "tanker"][i], "cement")
 		var n := Node3D.new()
 		n.add_child(t.root)
 		tr.root.position = Vector3(0, 0, -0.3)
 		n.add_child(tr.root)
-		_place(n, mid - 60.0 + i * 40.0, dr + 18.0, 0.45)
+		_place(n, parked[i][0], parked[i][1], 0.0)
 	# سيارات الزبائن واقفة بالساحة (تصاميمك)
 	var lot := ["explorer", "muscle", "buggy", "pickup", "suv", "stuta", "classic"]
 	for i in lot.size():
@@ -310,6 +501,21 @@ func rest_stop(id: String, s_a: float) -> Dictionary:
 	neon.outline_size = 24
 	neon.outline_modulate = Color(0.6, 0.05, 0.02)
 	f.neon = neon
+	# إضاءة قوية للمطعم حتى تجذب السايق من بعيد: كشافات على الواجهة وشريط نيون على السطح
+	for x in [-12.0, -4.0, 4.0, 12.0]:
+		Models.box(rest, Vector3(0.6, 0.3, 0.4), Vector3(x, 5.2, -6.4), Models.mat(Color(1, 0.95, 0.8), 0, 0.2, 4.0))
+	Models.box(rest, Vector3(30.6, 0.12, 0.12), Vector3(0, 6.15, -6.25), Models.mat(Color(1.0, 0.45, 0.15), 0, 0.2, 5.0))
+	Models.box(rest, Vector3(30.6, 0.12, 0.12), Vector3(0, 0.25, -6.25), Models.mat(Color(0.2, 0.9, 0.4), 0, 0.2, 3.0))
+	for x in [-9.0, 0.0, 9.0]:
+		_light(rest.to_global(Vector3(x, 4.8, -9.0)), 4.0, Color(1.0, 0.8, 0.55))
+	# لوحة عمودية مضوية على الطريق
+	var tw := Node3D.new()
+	_place(tw, s_a + 70.0, Road.edge_right() + 10.0)
+	Models.box(tw, Vector3(0.6, 11.0, 0.6), Vector3(0, 5.5, 0), Models.mat(Color(0.3, 0.3, 0.32), 0.6, 0.4))
+	Models.box(tw, Vector3(5.0, 3.4, 0.5), Vector3(0, 11.6, 0), Models.mat(Color(0.55, 0.12, 0.05), 0.2, 0.5, 0.9))
+	var tl := Models.label(tw, "مطعم أبو علي\nكباب • تكة • جاي", Vector3(0, 11.6, 0.28), 100, Color(1, 0.92, 0.5), Vector3.ZERO, 0.012)
+	tl.shaded = false
+	_light(tw.to_global(Vector3(0, 10.0, 2.0)), 3.0, Color(1.0, 0.6, 0.3))
 	# مصلى بقبة صغيرة
 	var mos := Node3D.new()
 	_place(mos, mid + 48.0, dr + 50.0)
@@ -317,8 +523,7 @@ func rest_stop(id: String, s_a: float) -> Dictionary:
 	Models.sphere(mos, 2.6, Vector3(0, 4.0, 0), Models.mat(Color(0.2, 0.55, 0.6), 0.4, 0.4), 14)
 	Models.cyl(mos, 0.5, 9.0, Vector3(3.2, 4.5, 3.2), Models.mat(Color(0.92, 0.9, 0.86), 0, 0.8), Vector3.ZERO, 10)
 	# جايخانة: سماور وتخوت وسواقين قاعدين
-	_prop("stall", mid - 34.0, dr + 38.0, PI, 1.0)
-	_prop("stall", mid - 40.0, dr + 38.0, PI, 1.0)
+	_prop("melon_stall", mid - 36.0, dr + 38.5, PI, 1.0)
 	var chai := Node3D.new()
 	_place(chai, mid - 22.0, dr + 40.0)
 	Models.box(chai, Vector3(6.0, 0.08, 4.0), Vector3(0, 3.0, 0), Models.mat(Color(0.75, 0.2, 0.15), 0, 0.8))
@@ -327,6 +532,12 @@ func rest_stop(id: String, s_a: float) -> Dictionary:
 			Models.box(chai, Vector3(0.1, 3.0, 0.1), Vector3(x, 1.5, z), Models.mat(Color(0.35, 0.25, 0.15)))
 	Models.cyl(chai, 0.3, 0.8, Vector3(0, 1.4, 0), Models.chrome(), Vector3.ZERO, 12)
 	Models.box(chai, Vector3(1.6, 0.9, 0.8), Vector3(0, 0.45, 0), Models.mat(Color(0.4, 0.28, 0.16)))
+	# كشك الجاي (تصميمك) وبياع الجاي، وكلوب معلق يضوي
+	_kiosk_lit(mid - 46.0, dr + 38.5, PI, "جاي مهيّل")
+	_person("tea_seller", mid - 46.0, dr + 36.6, PI, "idle")
+	for x in [-2.4, 0.0, 2.4]:
+		Models.sphere(chai, 0.12, Vector3(x, 2.85, 0), Models.mat(Color(1, 0.85, 0.5), 0, 0.2, 4.0), 8)
+	_light(chai.to_global(Vector3(0, 2.6, 0)), 2.0, Color(1.0, 0.75, 0.4))
 	for i in 4:
 		var bench := Models.box(root, Vector3(2.4, 0.45, 0.9), Vector3.ZERO, Models.mat(Color(0.5, 0.35, 0.2)))
 		_place(bench, mid - 30.0 + i * 5.0, dr + 37.0, 0.0, 0.22)
@@ -376,10 +587,13 @@ func checkpoint(s_cp: float) -> Dictionary:
 		Models.box(b, Vector3(0.52, 0.3, 1.42), Vector3(0, 2.4, 0), stripe_m)
 		_place(b, s, d, 0.0, 0.0)
 	# حواجز كونكريتية (نيو جيرسي، Poly Haven) على الكتف قبل السيطرة
-	for i in 24:
-		_prop("concrete_road_barrier", s_cp - 60.0 + i * 1.6, Road.edge_right() + 0.9, PI / 2, 1.0)
-	for i in 12:
-		_prop("concrete_road_barrier", s_cp + 20.0 + i * 1.6, Road.MEDIAN + Road.LANE_W * 2.0, PI / 2, 1.0)
+	# حاجز إبراهيم (2.5 م، مخطط أصفر وأسود) وإذا ما موجود حاجز Poly Haven
+	var jb := "jersey_barrier" if Models.prop("jersey_barrier") else "concrete_road_barrier"
+	var step := 2.5 if jb == "jersey_barrier" else 1.6
+	for i in int(38.0 / step):
+		_prop(jb, s_cp - 60.0 + i * step, Road.edge_right() + 0.9, PI / 2, 1.0)
+	for i in int(19.0 / step):
+		_prop(jb, s_cp + 20.0 + i * step, Road.MEDIAN + Road.LANE_W * 2.0, PI / 2, 1.0)
 	# براميل وأقماع
 	for i in 14:
 		var s := s_cp - 320.0 + i * 9.0
@@ -686,7 +900,7 @@ func update(dt: float, night: float) -> void:
 	for e in people:
 		e.t += dt
 		var p: Dictionary = e.p
-		if e.state == "walk":
+		if e.state == "walk" and not p.get("static", false):
 			# يمشي رايح جاي
 			var k := sin(e.t * 0.25)
 			p.root.position = e.home + p.root.basis.z * k * 6.0
@@ -699,6 +913,8 @@ func update(dt: float, night: float) -> void:
 			(pc.siren[0] as MeshInstance3D).material_override = Models.mat(Color(1, 0.1, 0.1), 0, 0.3, 4.0 if on else 0.0)
 			(pc.siren[1] as MeshInstance3D).material_override = Models.mat(Color(0.1, 0.3, 1), 0, 0.3, 0.0 if on else 4.0)
 	for l in lamp_posts:
+		if not l.has("head"):
+			continue
 		(l.head as MeshInstance3D).material_override = Models.mat(Color(1.0, 0.85, 0.6), 0, 0.3, 4.0 * night)
 	for f in items:
 		if f.type == "checkpoint" and f.arm:

@@ -176,7 +176,7 @@ func height_at(s: float, d: float) -> float:
 	for r in ramps:
 		if s > r.s_start and s < r.s_end:
 			var dr := ramp_d(r, s)
-			if absf(d - dr) < RAMP_W * 0.5 + 1.2:
+			if d > dr - RAMP_W * 0.5 - 1.2 and d < dr + RAMP_W * 0.5 + 1.2 + float(r.get("wide", 0.0)):
 				return center(s).y
 	return y
 
@@ -264,3 +264,15 @@ func ramp_at(s: float, kind := "") -> Dictionary:
 		if s >= r.s_start and (s <= r.s_end or not r.rejoin) and (kind == "" or r.kind == kind):
 			return r
 	return {}
+
+
+## الجيب الجانبي بالمحطة/الاستراحة: التريلة تطلع من مسار المخرج يمين وتدخل المكان، وبعدين ترجع له
+## p = {"a","b","c","e","off"}: يبدي يميل من a، كامل من b لحد c، ويرجع لحد e
+static func pocket_w(p: Dictionary, s: float) -> float:
+	if p.is_empty():
+		return 0.0
+	return smoothstep(float(p.a), float(p.b), s) * (1.0 - smoothstep(float(p.c), float(p.e), s))
+
+
+static func pocket_off(p: Dictionary, s: float) -> float:
+	return float(p.get("off", 0.0)) * pocket_w(p, s)

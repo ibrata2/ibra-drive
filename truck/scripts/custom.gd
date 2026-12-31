@@ -663,12 +663,18 @@ static func dress_cab(cab: Cab) -> void:
 		cab.wheel.add_child(wm)
 	if "chandelier" in list:
 		var gold := Models.mat(Color(1, 0.8, 0.35), 1.0, 0.2)
-		var cr := Models.mat(Color(0.9, 0.95, 1.0), 0.0, 0.05, 1.2)
-		Models.cyl(root, 0.01, 0.12, Vector3(0, 3.52, -4.3), gold, Vector3.ZERO, 6)
-		Models.cyl(root, 0.1, 0.03, Vector3(0, 3.44, -4.3), gold, Vector3.ZERO, 12)
-		for k in 8:
-			var a := TAU * k / 8.0
-			Models.sphere(root, 0.018, Vector3(cos(a) * 0.1, 3.38, -4.3 + sin(a) * 0.1), cr, 6)
+		var ch := Models.try_glb("deco/I1.glb")
+		if ch:
+			# ثريا إبراهيم: معلقة بسلسلة من سقف الكابينة (قطرها 22 سم حتى ما تضرب راس السايق)
+			var ab := Models._aabb(ch, ch.transform)
+			var k := 0.22 / maxf(ab.size.x, 0.01)
+			ch.scale = Vector3.ONE * k
+			ab = Models._aabb(ch, ch.transform)
+			ch.position = Vector3(-(ab.position.x + ab.size.x * 0.5), 3.48 - (ab.position.y + ab.size.y), -4.3 - (ab.position.z + ab.size.z * 0.5))
+			root.add_child(ch)
+		else:
+			Models.cyl(root, 0.1, 0.03, Vector3(0, 3.44, -4.3), gold, Vector3.ZERO, 12)
+		Models.cyl(root, 0.01, 0.08, Vector3(0, 3.52, -4.3), gold, Vector3.ZERO, 6)
 		var ol := OmniLight3D.new()
 		ol.position = Vector3(0, 3.35, -4.3)
 		ol.omni_range = 1.6

@@ -86,7 +86,7 @@ func _build_ui() -> void:
 	b_story.pressed.connect(func(): Game.goto("story"))
 	v.add_child(b_story)
 	v.add_child(UIKit.label("لكل سيارة قصة: سائق التريلة، دليل البادية، فلاح البساتين، ورالي الرافدين...", 15, Color(0.65, 0.68, 0.75), true))
-	var b_leg := UIKit.button("أساطير الطرق • سباق التريلات  (بغداد ← الحلة)", Color(0.62, 0.12, 0.08), 24, 66)
+	var b_leg := UIKit.button("أساطير الطرق • سباق التريلات بكل العراق", Color(0.62, 0.12, 0.08), 24, 66)
 	b_leg.pressed.connect(func(): Game.goto("legends"))
 	v.add_child(b_leg)
 	v.add_child(UIKit.label("استدارة آلية بين الخطوط، كاميرا من داخل الكابينة، سيطرات، محطات واستراحات، ومنافس يتعب ويعبّي مثلك", 15, Color(0.65, 0.68, 0.75), true))
@@ -127,7 +127,7 @@ func _build_ui() -> void:
 	v.add_child(sp)
 	var info := UIKit.label("فلوس %d  •  السمعة %d (%s)  •  مستوى الاستكشاف %d" % [int(Game.data["coins"]), Jobs.rep(), Jobs.rep_title(), Game.level()], 17, Color(1, 0.82, 0.35))
 	v.add_child(info)
-	var ver := UIKit.label("v4.8.0  •  برمجة وتطوير إبراهيم الخزرجي\nتطبيقاتي: ibraprogram.netlify.app  •  تليكرام: t.me/ibraprogram  •  تيك توك: ibraprogram", 15, Color(0.62, 0.65, 0.72))
+	var ver := UIKit.label("v4.9.0  •  برمجة وتطوير إبراهيم الخزرجي\nتطبيقاتي: ibraprogram.netlify.app  •  تليكرام: t.me/ibraprogram  •  تيك توك: ibraprogram", 15, Color(0.62, 0.65, 0.72))
 	v.add_child(ver)
 
 

@@ -181,7 +181,7 @@ static func try_glb(file: String) -> Node3D:
 const GLB_FIT := {
 	"T01.glb": {"flip": true, "len": 6.9, "front": -5.75},
 	"T05.glb": {"flip": true, "len": 6.6, "front": -5.7, "zones": true},
-	"T06.glb": {"flip": true, "len": 6.5, "front": -5.75, "own_wheels": true},
+	"T06.glb": {"flip": true, "len": 6.5, "front": -5.75, "own_wheels": true, "yaw_fix": true},
 	"T07.glb": {"flip": true, "len": 8.2, "front": -5.75, "own_wheels": true},
 	# تصاميم إبراهيم (بالحجم الحقيقي، واجهتها +Z): مكان العجلات مقاس من فتحات الرفارف نفسها
 	"H02.glb": {"flip": true, "len": 6.76, "front": -5.75, "wheels": {"f": -4.05, "r": [-1.05, 0.25]}},
@@ -301,6 +301,12 @@ static func tractor(paint: Color, style := 0) -> Dictionary:
 	var frame_m := mat(Color(0.12, 0.12, 0.13), 0.5, 0.5)
 	if g:
 		var cfg: Dictionary = GLB_FIT.get(gfile, {})
+		if cfg.get("yaw_fix", false):
+			# الموديل مخزون مايل بزاوية: نعدله حتى طوله يصير على خط السير
+			var hold := Node3D.new()
+			g.rotation.y += _yaw_fix(g)
+			hold.add_child(g)
+			g = hold
 		var fitted := fit_glb(g, cfg.get("len", 6.4), cfg.get("front", -5.4), cfg.get("flip", false))
 		body.add_child(fitted)
 		res.glb = true
@@ -901,9 +907,15 @@ static func _person_glb(kind: String, file: String, h: float) -> Dictionary:
 	return res
 
 
-static func person(kind: String) -> Dictionary:
-	if kind == "police":
-		var gp := _person_glb(kind, "people/police_officer.glb", 1.78)
+## تصاميم إبراهيم للناس (بأطوالهم الحقيقية)
+const PERSON_GLB := {"police": ["people/police_officer.glb", 1.78], "attendant": ["people/attendant.glb", 1.75],
+	"driver": ["people/driver.glb", 1.74], "worker": ["people/worker.glb", 1.76], "mechanic": ["people/mechanic.glb", 1.75],
+	"tea_seller": ["people/tea_seller.glb", 1.72], "shepherd": ["people/shepherd.glb", 1.76], "vendor": ["people/driver.glb", 1.72]}
+
+
+static func person(kind: String, allow_glb := true) -> Dictionary:
+	if allow_glb and PERSON_GLB.has(kind):
+		var gp := _person_glb(kind, PERSON_GLB[kind][0], PERSON_GLB[kind][1])
 		if not gp.is_empty():
 			return gp
 	var root := Node3D.new()

@@ -124,87 +124,10 @@ func honk_from(ts: TruckSim) -> void:
 
 func update(dt: float, player: TruckSim, trucks: Array) -> void:
 	for c in cars:
-		# منطقة السيطرة: كل السيارات تخفف وتطلع من المسار الأيسر
-		var v_des: float = c.v_des
-		if c.get("broken", false):
-			# عطلانة: توكف على الكتف
-			v_des = 0.0
-		# بعد البوري: يسرّع شوية حتى يبتعد عنك لحد ما يلكى مجال يفسح
-		c.yield_t = maxf(float(c.get("yield_t", 0.0)) - dt, 0.0)
-		if c.yield_t > 0.0:
-			v_des *= 0.7
-		c.honk_t = maxf(float(c.get("honk_t", 0.0)) - dt, 0.0)
-		if c.honk_t > 0.0:
-			v_des *= 1.3
-		if checkpoint_s > 0.0 and c.dir > 0:
-			var k: float = c.s - checkpoint_s
-			if k > -260.0 and k < 30.0:
-				v_des = minf(v_des, lerpf(v_des, 4.0, smoothstep(-200.0, -20.0, k)))
-				if c.lane == 0 and k > -240.0:
-					c.lc_t = 0.0
-		var ld := _leader(c, c.lane, trucks)
-		var gap: float = ld[0]
-		var lv: float = ld[1]
-		# IDM: تسارع ناعم ومسافة أمان
-		var s_star: float = 4.0 + c.v * 1.4 + c.v * (c.v - lv) / (2.0 * sqrt(1.6 * 3.0))
-		var acc := 1.6 * (1.0 - pow(c.v / maxf(v_des, 1.0), 4.0) - pow(maxf(s_star, 0.0) / maxf(gap, 0.5), 2.0))
-		acc = clampf(acc, -8.0, 1.8)
-		c.brake = acc < -1.0
-		c.v = maxf(c.v + acc * dt, 0.0)
-		c.s += c.v * dt * c.dir
-		# تغيير المسار للتجاوز
-		c.lc_t -= dt
-		if c.lc_t <= 0.0 and not c.get("broken", false):
-			c.lc_t = rng.randf_range(1.5, 4.0)
-			var want := 0
-			var slow: bool = gap < 60.0 and lv < c.v_des * 0.9
-			var honked: bool = c.get("honked", false)
-			if honked:
-				slow = true
-				c.honked = false
-			var fast: bool = c.v_des > 25.0
-			# تريلة داخلة للطريق من مخرج قريب: اللي بالمسار الأيمن يفسح
-			var merging := false
-			if c.dir > 0 and c.lane == Road.LANES - 1:
-				for t in trucks:
-					var tm: TruckSim = t
-					if not tm.ramp.is_empty() and tm.ramp.get("rejoin", false) and tm.s > float(tm.ramp.s_end) - 320.0 and absf(tm.s - c.s) < 90.0:
-						merging = true
-			if checkpoint_s > 0.0 and c.dir > 0 and c.lane == 0 and absf(c.s - checkpoint_s) < 260.0:
-				want = 1
-			elif merging:
-				want = -1 if _lane_free(c, c.lane - 1, trucks) else 0
-				if want == 0:
-					c.honk_t = 0.0
-					c.yield_t = 3.0
-			elif c.lane == 0 and not fast:
-				# المسار الأيسر للسريعين بس
-				want = 1
-			elif c.lane == 0 and rng.randf() < 0.45 and _lane_free(c, 1, trucks):
-				# التجاوز خلص: يرجع يمين
-				want = 1
-			elif slow:
-				var can_left: bool = c.lane - 1 >= (0 if fast else 1)
-				want = -1 if (can_left and _lane_free(c, c.lane - 1, trucks)) else (1 if _lane_free(c, c.lane + 1, trucks) else 0)
-			elif c.lane < Road.LANES - 1 and rng.randf() < 0.3 and _lane_free(c, c.lane + 1, trucks):
-				want = 1
-			if honked and want == 0:
-				# يفسح للجهة الثانية إذا الأولى مشغولة، وإذا ما كو مكان يسرّع ويبعد
-				want = 1 if _lane_free(c, c.lane + 1, trucks) else (-1 if (c.lane - 1 >= (0 if fast else 1) and _lane_free(c, c.lane - 1, trucks)) else 0)
-				if want == 0:
-					c.lc_t = 0.4
-			if want != 0 and _lane_free(c, c.lane + want, trucks):
-				c.lane += want
-				c.blink = want
-				c.blink_t = 2.5
-				c.honk_t = 0.0
-		var dt_d := Road.lane_center(c.lane)
-		if c.get("broken", false):
-			dt_d = Road.lane_center(Road.LANES - 1) + Road.LANE_W * 0.95
-		var prev_d: float = c.d
-		c.d = move_toward(c.d, dt_d, dt * 1.6)
-		c.dvis = clampf((c.d - prev_d) / maxf(c.v * dt, 0.01), -0.25, 0.25)
-		c.blink_t = maxf(c.blink_t - dt, 0.0)
+		if not (c.get("rp", {}) as Dictionary).is_empty():
+			_ramp_step(c, dt, trucks)
+		else:
+			_road_step(c, dt, trucks)
 		# إعادة تدوير السيارات البعيدة
 		var rel: float = (c.s - player.s)
 		if rel < -350.0 or rel > 1300.0:
@@ -223,6 +146,165 @@ func update(dt: float, player: TruckSim, trucks: Array) -> void:
 			(c.m.brake[i] as MeshInstance3D).material_override = Models.mat(Color(0.9, 0.06, 0.04), 0, 0.3, 3.0 if (c.brake or haz) else 0.35)
 
 
+func _road_step(c: Dictionary, dt: float, trucks: Array) -> void:
+	# منطقة السيطرة: كل السيارات تخفف وتطلع من المسار الأيسر
+	var v_des: float = c.v_des
+	if c.get("broken", false):
+		# عطلانة: توكف على الكتف
+		v_des = 0.0
+	# بعد البوري: يسرّع شوية حتى يبتعد عنك لحد ما يلكى مجال يفسح
+	c.yield_t = maxf(float(c.get("yield_t", 0.0)) - dt, 0.0)
+	if c.yield_t > 0.0:
+		v_des *= 0.7
+	c.honk_t = maxf(float(c.get("honk_t", 0.0)) - dt, 0.0)
+	if c.honk_t > 0.0:
+		v_des *= 1.3
+	if checkpoint_s > 0.0 and c.dir > 0:
+		var k: float = c.s - checkpoint_s
+		if k > -260.0 and k < 30.0:
+			v_des = minf(v_des, lerpf(v_des, 4.0, smoothstep(-200.0, -20.0, k)))
+			if c.lane == 0 and k > -240.0:
+				c.lc_t = 0.0
+	var ld := _leader(c, c.lane, trucks)
+	var gap: float = ld[0]
+	var lv: float = ld[1]
+	# IDM: تسارع ناعم ومسافة أمان
+	var s_star: float = 4.0 + c.v * 1.4 + c.v * (c.v - lv) / (2.0 * sqrt(1.6 * 3.0))
+	var acc := 1.6 * (1.0 - pow(c.v / maxf(v_des, 1.0), 4.0) - pow(maxf(s_star, 0.0) / maxf(gap, 0.5), 2.0))
+	acc = clampf(acc, -8.0, 1.8)
+	c.brake = acc < -1.0
+	c.v = maxf(c.v + acc * dt, 0.0)
+	c.s += c.v * dt * c.dir
+	# تغيير المسار للتجاوز
+	c.lc_t -= dt
+	if c.lc_t <= 0.0 and not c.get("broken", false):
+		c.lc_t = rng.randf_range(1.5, 4.0)
+		var want := 0
+		var slow: bool = gap < 60.0 and lv < c.v_des * 0.9
+		var honked: bool = c.get("honked", false)
+		if honked:
+			slow = true
+			c.honked = false
+		var fast: bool = c.v_des > 25.0
+		# تريلة داخلة للطريق من مخرج قريب: اللي بالمسار الأيمن يفسح
+		var merging := false
+		if c.dir > 0 and c.lane == Road.LANES - 1:
+			for t in trucks:
+				var tm: TruckSim = t
+				if not tm.ramp.is_empty() and tm.ramp.get("rejoin", false) and tm.s > float(tm.ramp.s_end) - 320.0 and absf(tm.s - c.s) < 90.0:
+					merging = true
+		if checkpoint_s > 0.0 and c.dir > 0 and c.lane == 0 and absf(c.s - checkpoint_s) < 260.0:
+			want = 1
+		elif merging:
+			want = -1 if _lane_free(c, c.lane - 1, trucks) else 0
+			if want == 0:
+				c.honk_t = 0.0
+				c.yield_t = 3.0
+		elif c.lane == 0 and not fast:
+			# المسار الأيسر للسريعين بس
+			want = 1
+		elif c.lane == 0 and rng.randf() < 0.45 and _lane_free(c, 1, trucks):
+			# التجاوز خلص: يرجع يمين
+			want = 1
+		elif slow:
+			var can_left: bool = c.lane - 1 >= (0 if fast else 1)
+			want = -1 if (can_left and _lane_free(c, c.lane - 1, trucks)) else (1 if _lane_free(c, c.lane + 1, trucks) else 0)
+		elif c.lane < Road.LANES - 1 and rng.randf() < 0.3 and _lane_free(c, c.lane + 1, trucks):
+			want = 1
+		if honked and want == 0:
+			# يفسح للجهة الثانية إذا الأولى مشغولة، وإذا ما كو مكان يسرّع ويبعد
+			want = 1 if _lane_free(c, c.lane + 1, trucks) else (-1 if (c.lane - 1 >= (0 if fast else 1) and _lane_free(c, c.lane - 1, trucks)) else 0)
+			if want == 0:
+				c.lc_t = 0.4
+		if want != 0 and _lane_free(c, c.lane + want, trucks):
+			c.lane += want
+			c.blink = want
+			c.blink_t = 2.5
+			c.honk_t = 0.0
+	var dt_d := Road.lane_center(c.lane)
+	if c.get("broken", false):
+		dt_d = Road.lane_center(Road.LANES - 1) + Road.LANE_W * 0.95
+	var prev_d: float = c.d
+	c.d = move_toward(c.d, dt_d, dt * 1.6)
+	c.dvis = clampf((c.d - prev_d) / maxf(c.v * dt, 0.01), -0.25, 0.25)
+	c.blink_t = maxf(c.blink_t - dt, 0.0)
+	_maybe_exit(c)
+
+
+## سيارات الناس تسوي مثلك: تنزل للمحطة تعبي، للمطعم تاكل، وتوكف عند البياعين، وبعدين ترجع للطريق
+const EXIT_KINDS := {"fuel": 0.2, "rest": 0.16, "vendor": 0.12}
+
+
+func _maybe_exit(c: Dictionary) -> void:
+	if c.dir < 0 or c.lane != Road.LANES - 1 or c.get("broken", false) or c.kind in ["ambulance", "oil_tanker"]:
+		return
+	for r in road.ramps:
+		if not EXIT_KINDS.has(r.kind) or r.from_side:
+			continue
+		if c.s > r.s_start + 12.0 and c.s < r.s_start + 45.0 and c.get("rp_seen", "") != r.id:
+			c.rp_seen = r.id
+			if rng.randf() < float(EXIT_KINDS[r.kind]) * (0.5 if c.kind == "coach" and r.kind == "vendor" else 1.0):
+				c.rp = r
+				var stops: Array = r.get("car_stop", [r.s_start + 240.0, r.s_start + 260.0])
+				c.stop_s = rng.randf_range(stops[0], stops[1])
+				c.park = rng.randf_range(10.0, 20.0) if r.kind == "fuel" else (rng.randf_range(25.0, 55.0) if r.kind == "rest" else rng.randf_range(8.0, 16.0))
+				# بالبسطة توكف بالمسار الداخلي حتى ما تسد مكان التريلة
+				c.rp_lane = -Road.RAMP_LANE * 0.5 if r.kind == "vendor" else Road.RAMP_LANE * 0.5
+				c.blink = 1
+				c.blink_t = 3.0
+			return
+
+
+func _ramp_step(c: Dictionary, dt: float, trucks: Array) -> void:
+	var r: Dictionary = c.rp
+	var base: float = road.ramp_d(r, c.s) + float(c.rp_lane) + Road.pocket_off(r.get("car_pocket", {}), c.s)
+	# اللي قدامها بنفس المخرج (سيارة أو تريلة)
+	var gap := 9999.0
+	var lv := 0.0
+	for o in cars:
+		if o == c or (o.get("rp", {}) as Dictionary).get("id", "") != r.id:
+			continue
+		if absf(o.d - c.d) > 2.4:
+			continue
+		var g: float = (o.s - c.s) - (o.len + c.len) * 0.5
+		if g > -1.0 and g < gap:
+			gap = g
+			lv = o.v
+	for t in trucks:
+		var ts: TruckSim = t
+		if ts.ramp.get("id", "") != r.id or absf(ts.d - c.d) > 2.6:
+			continue
+		var g2: float = ts.rect_s_min() - (c.s + c.len * 0.5)
+		if g2 > -1.0 and g2 < gap:
+			gap = g2
+			lv = ts.v
+	var v_des := 9.0
+	if float(c.park) > 0.0:
+		var to_stop: float = float(c.stop_s) - c.s
+		v_des = minf(v_des, sqrt(maxf(to_stop, 0.0) * 2.0 * 1.6))
+		if to_stop < 1.0 and c.v < 0.5:
+			c.park = float(c.park) - dt
+			c.v = 0.0
+			v_des = 0.0
+	var s_star: float = 3.0 + c.v * 1.2 + c.v * (c.v - lv) / (2.0 * sqrt(1.6 * 3.0))
+	var acc := 1.6 * (1.0 - pow(c.v / maxf(v_des, 0.5), 4.0) - pow(maxf(s_star, 0.0) / maxf(gap, 0.5), 2.0))
+	if v_des <= 0.0:
+		acc = -8.0
+	acc = clampf(acc, -8.0, 1.8)
+	c.brake = acc < -1.0 or float(c.park) > 0.0 and c.v < 0.5
+	c.v = maxf(c.v + acc * dt, 0.0)
+	c.s += c.v * dt
+	var prev_d: float = c.d
+	c.d = move_toward(c.d, base, dt * 3.2)
+	c.dvis = clampf((c.d - prev_d) / maxf(c.v * dt, 0.01), -0.35, 0.35)
+	c.blink_t = maxf(c.blink_t - dt, 0.0)
+	if c.s > float(r.s_end) - 3.0:
+		c.rp = {}
+		c.lane = Road.LANES - 1
+		c.blink = -1
+		c.blink_t = 2.5
+
+
 ## سيارة انضربت: تتعوج وتتوسخ وتطلع دخان، وإذا الضربة قوية تعطل وتنسحب للكتف
 func damage(c: Dictionary, sev: float) -> void:
 	var first: bool = float(c.get("dmg", 0.0)) <= 0.0
@@ -236,10 +318,11 @@ func damage(c: Dictionary, sev: float) -> void:
 		ov.roughness = 1.0
 		for mi in root.find_children("*", "MeshInstance3D", true, false):
 			(mi as MeshInstance3D).material_overlay = ov
-		c.tilt = rng.randf_range(-0.05, 0.05)
-		c.yaw_off = rng.randf_range(-0.06, 0.06)
 	if c.dmg > 0.3 and not c.get("broken", false):
 		c.broken = true
+		# واكفة عطلانة على الكتف: مايلة شوية على جنب (مو وهي تمشي)
+		c.tilt = rng.randf_range(-0.04, 0.04)
+		c.yaw_off = rng.randf_range(-0.08, 0.08)
 		# تطلع برا المسارات (الكتف) حتى اللي وراها ما يوكف
 		c.lane = Road.LANES
 		var smoke := CPUParticles3D.new()
@@ -285,6 +368,7 @@ func _clear_damage(c: Dictionary) -> void:
 
 func _recycle(c: Dictionary, player: TruckSim) -> void:
 	_clear_damage(c)
+	c.rp = {}
 	var ahead := rng.randf() < 0.72
 	if c.dir > 0:
 		c.s = player.s + (rng.randf_range(650.0, 1200.0) if ahead else rng.randf_range(-320.0, -250.0))

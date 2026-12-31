@@ -8,6 +8,8 @@ const S_CP := 6200.0
 const S_REST := 8600.0
 const S_FUEL2 := 11500.0
 const S_DEPOT := 14300.0
+## بسطات يمين الطريق (توكف عليها) — بعيدة عن المحطات واللوحات
+const VENDOR_S := [1500.0, 7300.0, 13050.0]
 
 var road: Road
 var wb: WorldBuilder
@@ -43,6 +45,8 @@ var depot_start: Dictionary
 var depot_end: Dictionary
 var checkpoint: Dictionary
 var fuel_stations: Array = []
+var vendors: Array = []
+var want_repair := false
 var rest: Dictionary
 var fines := 0
 var fuel_spent := 0
@@ -94,6 +98,7 @@ func _ready() -> void:
 		ai.bays = {}
 		for f in fuel_stations:
 			ai.bays[f.id] = f.bay
+			ai.shop_bays[f.id] = f.shop_bay
 		ai.bays[rest.id] = rest.bay
 		ai.fatigue = randf_range(0.15, 0.3)
 		rival.fuel = randf_range(0.3, 0.38)
@@ -101,6 +106,7 @@ func _ready() -> void:
 		ai.bays = {}
 		for f in fuel_stations:
 			ai.bays[f.id] = f.bay
+			ai.shop_bays[f.id] = f.shop_bay
 		ai.bays[rest.id] = rest.bay
 		ai.fatigue = randf_range(0.15, 0.3)
 		rival.fuel = randf_range(0.3, 0.36)
@@ -143,8 +149,10 @@ func _ready() -> void:
 # ================================================================== بناء العالم
 func _build_world() -> void:
 	road = Road.new()
-	var feats := [[-150.0, 450.0], [S_FUEL1, S_FUEL1 + 640.0], [S_CP - 300.0, S_CP + 80.0], [S_REST, S_REST + 760.0],
-		[S_FUEL2, S_FUEL2 + 640.0], [S_DEPOT - 100.0, S_DEPOT + 700.0]]
+	var feats := [[-150.0, 450.0], [S_FUEL1, S_FUEL1 + 720.0], [S_CP - 300.0, S_CP + 80.0], [S_REST, S_REST + 760.0],
+		[S_FUEL2, S_FUEL2 + 720.0], [S_DEPOT - 100.0, S_DEPOT + 700.0]]
+	for vs in VENDOR_S:
+		feats.append([vs, vs + 460.0])
 	var biome: String = trip.get("biome", "center")
 	Road.far_hills = {"north": 22.0, "mountain": 70.0}.get(biome, 0.0)
 	road.build(ROUTE_LEN, int(trip.get("seed", 2027)), feats)
@@ -159,6 +167,10 @@ func _build_world() -> void:
 	fuel_stations.append(fac.fuel_station("fuel_2", S_FUEL2, "محطة وقود بابل"))
 	depot_end = fac.depot("dep_b", S_DEPOT, ("ميناء أم قصر – البصرة" if trip.get("to_id", "") == "basra" else "علوة ومخازن " + str(trip.get("to", "الحلة"))), false)
 	fac.landmarks(str(trip.get("from", "بغداد")), str(trip.get("to", "الحلة")), ROUTE_LEN)
+	for i in VENDOR_S.size():
+		vendors.append(fac.vendor_stop("vendor_%d" % i, VENDOR_S[i]))
+	fac.far_side_stalls([2900.0, 5600.0, 9800.0, 12300.0])
+	fac.countryside(biome, [2300.0, 4300.0, 6900.0, 9200.0, 11000.0, 12900.0] if biome != "mountain" else [4300.0, 9200.0])
 	fac.scenery(biome, 5200.0, [4500.0, 12600.0] if int(trip.get("seed", 0)) % 2 == 0 else [10200.0], S_DEPOT - 900.0)
 	wb.build_all()
 	# لوحات المسافات وعلامات الكيلومترات
@@ -385,7 +397,7 @@ func _setup_env() -> void:
 	sun.light_angular_distance = 0.6 if not TGame.is_mobile() else 0.0
 	add_child(sun)
 	# أضواء حقيقية قريبة من اللاعب (تنقل لأقرب أعمدة إنارة بالليل)
-	for i in (6 if not TGame.is_mobile() else 3):
+	for i in (8 if not TGame.is_mobile() else 4):
 		var o := OmniLight3D.new()
 		o.omni_range = 26.0
 		o.light_energy = 0.0
@@ -683,13 +695,56 @@ func _fuel_panel(f: Dictionary) -> void:
 			else:
 				hud.say("ما عندك فلوس كافية", 2.0)
 			_close_facility(f), Color(0.05, 0.45, 0.25)],
-		["تصليح التريلة (" + TGame.money_str(rep_cost) + ")", func():
+		["تعبئة + ورشة التصليح (" + TGame.money_str(cost + rep_cost) + ")", func():
+			if TGame.data.money >= cost:
+				TGame.data.money -= cost
+				fuel_spent += cost
+				player.fuel = 1.0
+			want_repair = true
+			hud.say("تعبّت ✓ هسه تدخل الورشة لوحدها", 2.5)
+			_close_facility(f), Color(0.2, 0.3, 0.5)],
+		["مواصلة الطريق", func(): _close_facility(f)],
+	])
+
+
+## الورشة: الميكانيكي يفحص ويصلح (التريلة واكفة جوه الورشة)
+func _shop_panel(f: Dictionary) -> void:
+	busy_facility = f.id + "_shop"
+	var rep_cost := int((1.0 - player.health) * 150000.0)
+	if f.has("mechanic"):
+		f.mechanic.state = "work"
+	hud.show_panel("ورشة التصليح", "حالة التريلة: %d%%\nالميكانيكي يفحص المحرك والتايرات والبريكات" % int(player.health * 100), [
+		["صلّح كلشي (" + TGame.money_str(rep_cost) + ")", func():
 			if TGame.data.money >= rep_cost:
 				TGame.data.money -= rep_cost
 				player.health = 1.0
-				hud.say("صلّحوا التريلة ✓", 2.0)
-			_close_facility(f), Color(0.2, 0.3, 0.5)],
-		["مواصلة الطريق", func(): _close_facility(f)],
+				hud.say("صلّحوا التريلة ✓ رجعت مثل الجديدة", 2.5)
+			else:
+				hud.say("ما عندك فلوس كافية", 2.0)
+			_close_facility({"id": f.id + "_shop"}), Color(0.2, 0.3, 0.5)],
+		["فحص بس ومواصلة", func():
+			hud.say("الفحص سليم، الله وياك", 2.0)
+			_close_facility({"id": f.id + "_shop"})],
+	])
+
+
+## البسطة: أشياء بسيطة للطريق (الحب والجاي يخلونك صاحي شوية)
+func _vendor_panel(vf: Dictionary) -> void:
+	busy_facility = vf.id
+	var buy := func(price: int, tired: float, msg: String) -> void:
+		if TGame.data.money >= price:
+			TGame.data.money -= price
+			fatigue = maxf(fatigue - tired, 0.0)
+			hud.say(msg, 2.2)
+		else:
+			hud.say("ما عندك فلوس كافية", 2.0)
+		_close_facility({"id": vf.id})
+	hud.show_panel(vf.name, "البياع: «هلا عمي، تفضل، كلشي طازة»", [
+		["كيس حب ونساتل (" + TGame.money_str(1500) + ")", func(): buy.call(1500, 0.08, "حب ونساتل للطريق ✓ تكسر وتسوق"), Color(0.55, 0.4, 0.15)],
+		["علبة جكاير (" + TGame.money_str(2500) + ")", func(): buy.call(2500, 0.05, "اشتريت جكاير ✓"), Color(0.4, 0.3, 0.25)],
+		["رقية باردة (" + TGame.money_str(3000) + ")", func(): buy.call(3000, 0.12, "رقية باردة ✓ ترد الروح"), Color(0.15, 0.45, 0.15)],
+		["استكان جاي (" + TGame.money_str(750) + ")", func(): buy.call(750, 0.15, "جاي مهيّل ✓"), Color(0.5, 0.25, 0.1)],
+		["لا شكراً", func(): _close_facility({"id": vf.id})],
 	])
 
 
@@ -699,6 +754,9 @@ func _close_facility(f: Dictionary) -> void:
 	served[f.get("id", "")] = true
 	if f.has("attendant"):
 		f.attendant.state = "idle"
+	for fs in fuel_stations:
+		if fs.has("mechanic"):
+			fs.mechanic.state = "idle"
 	TGame.save_game()
 
 
@@ -1026,6 +1084,7 @@ func _stop_assist() -> void:
 	var dist := -999.0
 	if player.ramp.is_empty():
 		served.clear()
+		want_repair = false
 		var line := S_CP - 6.0
 		if cp_state == "approach" and player.rect_s_max() > line - 320.0 and player.rect_s_max() < line + 2.0:
 			dist = (line - 1.5) - player.rect_s_max()
@@ -1037,6 +1096,14 @@ func _stop_assist() -> void:
 					dist = (f.bay[0] + f.bay[1]) * 0.5 - player.s
 			if rid == rest.id:
 				dist = (rest.bay[0] + rest.bay[1]) * 0.5 - player.s
+			for vf in vendors:
+				if vf.id == rid:
+					dist = (vf.bay[0] + vf.bay[1]) * 0.5 - player.s
+		# بعد البانزين: إذا طلبت تصليح يمشي لوحده لورشة التصليح ويوكف بيها
+		elif want_repair and not served.has(rid + "_shop") and busy_facility == "":
+			for f in fuel_stations:
+				if f.id == rid:
+					dist = (f.shop_bay[0] + f.shop_bay[1]) * 0.5 - player.s
 		# المخزن: يوكف بالمربع الأخضر قدام الباب
 		if rid == depot_end.ramp.id and not dock.is_empty() and player.s > depot_end.ramp.s_end - 200.0:
 			dist = float(dock.s) + 26.0 - player.rect_s_max()
@@ -1061,7 +1128,7 @@ func _facility_logic(_dt: float) -> void:
 	var ex := player.next_exit(520.0) if player.ramp.is_empty() else {}
 	touch.show_interact = false
 	if not ex.is_empty() and player.ramp_armed == "":
-		var nm := {"fuel": "محطة الوقود", "rest": "الاستراحة والمطعم", "depot_in": "مخزن التسليم"}.get(ex.kind, "")
+		var nm := {"fuel": "محطة الوقود والتصليح", "rest": "الاستراحة والمطعم", "depot_in": "مخزن التسليم", "vendor": "البسطة (جاي، جكاير، حب، رقي)"}.get(ex.kind, "")
 		if nm != "":
 			hud.prompt = ("اضغط E أو يمين للنزول إلى " if not TGame.is_mobile() else "اضغط نزول للدخول إلى ") + nm
 			hud.prompt_t = 0.2
@@ -1073,6 +1140,14 @@ func _facility_logic(_dt: float) -> void:
 				_fuel_panel(f)
 		if player.ramp.id == rest.id and player.s > rest.bay[0] - 40.0 and player.s < rest.bay[1] + 40.0:
 			_rest_panel()
+		for vf in vendors:
+			if player.ramp.id == vf.id and player.s > vf.bay[0] - 10.0 and player.s < vf.bay[1] + 10.0:
+				_vendor_panel(vf)
+	# وصلت للورشة: الميكانيكي يصلح
+	if not player.ramp.is_empty() and player.v < 0.3 and busy_facility == "" and want_repair and not served.has(player.ramp.id + "_shop") and not hud.panel.visible:
+		for f in fuel_stations:
+			if player.ramp.id == f.id and player.s > f.shop_bay[0] and player.s < f.shop_bay[1]:
+				_shop_panel(f)
 	if not player.ramp.is_empty() and player.v < 0.8 and busy_facility == "":
 		for f in fuel_stations:
 			if player.ramp.id == f.id and player.s > f.bay[0] and player.s < f.bay[1]:
@@ -1318,13 +1393,16 @@ func _process(dt: float) -> void:
 		for l in fac.lamp_posts:
 			var dd: float = (l.pos as Vector3).distance_squared_to(cam.global_position)
 			if dd < 260.0 * 260.0:
-				near.append([dd, l.pos])
+				# أضواء المحطات والمطاعم القوية لها أولوية على أعمدة الطريق
+				near.append([dd / pow(float(l.get("e", 2.2)) / 2.2, 2.0), l.pos, l])
 		near.sort_custom(func(a, b): return a[0] < b[0])
 		for i in pool_lights.size():
 			var o: OmniLight3D = pool_lights[i]
 			if i < near.size():
 				o.global_position = near[i][1]
-				o.light_energy = 2.2 * night
+				o.light_energy = float(near[i][2].get("e", 2.2)) * night
+				o.light_color = near[i][2].get("col", Color(1.0, 0.82, 0.55))
+				o.omni_range = 26.0 * sqrt(float(near[i][2].get("e", 2.2)) / 2.2)
 			else:
 				o.light_energy = 0.0
 	if rain_fx:
@@ -1404,6 +1482,44 @@ func _wait(sec: float) -> void:
 	var n := int(sec * 60.0)
 	for i in n:
 		await get_tree().physics_frame
+
+
+## زاوية المحور الطويل للموديل نسبة لخط السير (درجة)
+func _yaw_of(root: Node3D) -> float:
+	var sxx := 0.0
+	var szz := 0.0
+	var sxz := 0.0
+	var pts := PackedVector3Array()
+	for mi in root.find_children("*", "MeshInstance3D", true, false):
+		var m: Mesh = (mi as MeshInstance3D).mesh
+		if m == null or String(mi.name).to_lower().contains("wheel"):
+			continue
+		var xf: Transform3D = Transform3D.IDENTITY
+		var n: Node = mi
+		while n != root and n != null:
+			xf = (n as Node3D).transform * xf
+			n = n.get_parent()
+		for si in m.get_surface_count():
+			var a := m.surface_get_arrays(si)
+			if a.is_empty():
+				continue
+			var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+			for k in range(0, v.size(), maxi(1, v.size() / 600)):
+				pts.append(xf * v[k])
+	if pts.size() < 10:
+		return 0.0
+	var mx := 0.0
+	var mz := 0.0
+	for p in pts:
+		mx += p.x
+		mz += p.z
+	mx /= pts.size()
+	mz /= pts.size()
+	for p in pts:
+		sxx += (p.x - mx) * (p.x - mx)
+		szz += (p.z - mz) * (p.z - mz)
+		sxz += (p.x - mx) * (p.z - mz)
+	return rad_to_deg(0.5 * atan2(2.0 * sxz, szz - sxx))
 
 
 func _check(name: String, ok: bool, info := "") -> void:
@@ -1553,6 +1669,27 @@ func _run_tests() -> void:
 	test_in.brake = 0.0
 	_check("refuel", player.fuel > 0.99 and int(TGame.data.money) < money0, "money %d→%d" % [money0, int(TGame.data.money)])
 	test_in.brake = 0.0
+	# المحطة على جنب: التريلة واكفة برا مسار المخرج (مو بالطريق الضيق)
+	var side_off: float = player.d - road.ramp_d(player.ramp, player.s)
+	_check("fuel_bay_beside_ramp", side_off > 8.0, "off=%.1f" % side_off)
+	# الورشة: تمشي لوحدها للورشة وتوكف، والميكانيكي يصلح
+	player.health = 0.6
+	want_repair = true
+	var shop_open := false
+	for i in 3600:
+		await get_tree().physics_frame
+		test_in.gas = 0.5 if player.v < 6.0 else 0.0
+		if hud.panel.visible and busy_facility.ends_with("_shop"):
+			shop_open = true
+			break
+	if shop_open:
+		for c in hud.panel_box.get_children():
+			if c is Button:
+				(c as Button).pressed.emit()
+				break
+	var sb: Array = fuel_stations[0].shop_bay
+	_check("workshop_repair", shop_open and player.health > 0.99 and player.s > sb[0] and player.s < sb[1], "s=%.0f bay=%s hp=%.2f" % [player.s, str(sb), player.health])
+	test_in.gas = 0.0
 	# يرجع للطريق
 	for i in 2400:
 		await get_tree().physics_frame
@@ -1693,6 +1830,32 @@ func _run_tests() -> void:
 	TGame.data.money = 0
 	TGame.load_game()
 	_check("save_load", int(TGame.data.money) == 777777)
+	# كل السيارات والقاطرات عدلة على خط السير (ما بيها ميلان)
+	var bad: Array = []
+	for st in [0, 1, 2, 5, 6, 7, 12, 13, 14, 15]:
+		var tr := Models.tractor(Color.WHITE, st)
+		var yw := _yaw_of(tr.root)
+		if absf(yw) > 3.0:
+			bad.append("tractor%d:%.1f" % [st, yw])
+		tr.root.free()
+	var seen := {}
+	for kind in Models.CAR_GLB.keys():
+		for i in 24:
+			var rc: Dictionary = Models.car(kind)
+			var code := str(rc.get("glb", ""))
+			if code != "" and not seen.has(code):
+				seen[code] = true
+				var yw2 := _yaw_of(rc.root)
+				if absf(yw2) > 3.0:
+					bad.append("%s:%.1f" % [code, yw2])
+			rc.root.free()
+	_check("vehicles_straight", bad.is_empty() and seen.size() > 30, "%d checked, bad=%s" % [seen.size(), str(bad)])
+	# سيارات الناس تنزل للمحطات والبسطات
+	var visited := 0
+	for c in traffic.cars:
+		if c.get("rp_seen", "") != "":
+			visited += 1
+	_check("traffic_uses_exits", visited > 0, "cars that reached an exit=%d" % visited)
 	test_in = {}
 	var fails := test_log.filter(func(l): return l.begins_with("FAIL")).size()
 	print("TESTS DONE: %d passed, %d failed" % [test_log.size() - fails, fails])

@@ -146,7 +146,8 @@ func try_take_exit() -> bool:
 
 func target_d() -> float:
 	if not ramp.is_empty():
-		return road.ramp_d(ramp, s) + (ramp_lane - 0.5) * Road.RAMP_LANE
+		# المحطة والاستراحة على جنب: تدخل الجيب الجانبي لوحدها (قيادة آلية)
+		return road.ramp_d(ramp, s) + (ramp_lane - 0.5) * Road.RAMP_LANE + Road.pocket_off(ramp.get("pocket", {}), s)
 	return Road.lane_center(lane)
 
 
@@ -240,21 +241,26 @@ func step(dt: float) -> void:
 	if not ramp.is_empty():
 		# المخرج اللي ينحرف يمين = انحناء سالب
 		k_extra = -road.ramp_curv(ramp, s)
+		var pk: Dictionary = ramp.get("pocket", {})
+		if not pk.is_empty():
+			k_extra -= (Road.pocket_off(pk, s + 3.0) - 2.0 * Road.pocket_off(pk, s) + Road.pocket_off(pk, s - 3.0)) / 9.0
 	var a_lat := v * v * (k_road + k_extra)
 	var a_max := 3.3 * grip * (1.0 - cargo_high * 0.22) * (1.0 - offroad * 0.4) * (1.0 - absf(_slosh_pos) * 0.5)
 	slip = maxf(absf(a_lat) - a_max, 0.0)
 	var dtgt := target_d()
 	var T := lane_change_time()
 	var w := 4.74 / T
-	if mode == TGame.STEER_FREE:
+	# داخل جيب المحطة/الاستراحة التحكم آلي حتى بالمقود الحر (يدخل المكان ويطلع لوحده)
+	var in_pocket := not ramp.is_empty() and Road.pocket_w(ramp.get("pocket", {}), s + 30.0) + Road.pocket_w(ramp.get("pocket", {}), s) > 0.0
+	if mode == TGame.STEER_FREE and not in_pocket:
 		psi += in_steer * 0.55 * dt * clampf(1.4 - v / 40.0, 0.5, 1.4)
 		psi -= k_road * v * dt
 		psi = clampf(psi, -0.6, 0.6)
 		d_vel = v * sin(psi)
 	else:
-		var wk := w if mode == TGame.STEER_AUTO else w * 0.55
+		var wk := w if (mode == TGame.STEER_AUTO or in_pocket) else w * 0.55
 		var acc := wk * wk * (dtgt - d) - 2.0 * wk * d_vel
-		if mode == TGame.STEER_ASSIST:
+		if mode == TGame.STEER_ASSIST and not in_pocket:
 			acc += in_steer * 9.0
 		# بالسرعة العالية بالمنعطف التريلة تطلع لبرّه: الاستدارة آلية بس السرعة مسؤوليتك
 		if slip > 0.0:
@@ -276,7 +282,7 @@ func step(dt: float) -> void:
 	if ramp.is_empty():
 		offroad = clampf((d - edge) / 4.0, 0.0, 1.0)
 	else:
-		offroad = clampf((absf(d - road.ramp_d(ramp, s)) - Road.RAMP_W * 0.5 - 0.3) / 3.0, 0.0, 1.0)
+		offroad = clampf((absf(d - road.ramp_d(ramp, s) - Road.pocket_off(ramp.get("pocket", {}), s)) - Road.RAMP_W * 0.5 - 0.3) / 3.0, 0.0, 1.0)
 	if ramp.is_empty() and d > edge + 30.0:
 		d = edge + 30.0
 		v *= 0.98

@@ -22,6 +22,7 @@ var cp_done := false
 var honk := false
 # المنافس مثلك: يحتاج بانزين وراحة وأكل
 var bays: Dictionary = {}
+var shop_bays: Dictionary = {}   # ورشة التصليح جنب كل محطة
 var fatigue := 0.2
 var stop_t := 0.0
 var service := ""
@@ -63,6 +64,9 @@ func _ramp_drive(dt: float) -> bool:
 	if sim.ramp.is_empty() or not bays.has(sim.ramp.id):
 		return false
 	var bay: Array = bays[sim.ramp.id]
+	# بعد البانزين: إذا التريلة تعبانة (أو فحص دوري) يدخل الورشة مثلك
+	if service == "repair" and shop_bays.has(sim.ramp.id):
+		bay = shop_bays[sim.ramp.id]
 	var mid: float = (bay[0] + bay[1]) * 0.5
 	var to_bay: float = mid - sim.s
 	if service == "done" or to_bay < -15.0:
@@ -80,15 +84,21 @@ func _ramp_drive(dt: float) -> bool:
 		stop_t += dt
 		if service == "":
 			service = sim.ramp.kind
-		var need_t := 9.0 if service == "fuel" else 14.0
+		var need_t: float = {"fuel": 9.0, "repair": 12.0}.get(service, 14.0)
 		if stop_t > need_t:
+			stop_t = 0.0
 			if service == "fuel":
 				sim.fuel = 1.0
+				if shop_bays.has(sim.ramp.id) and (sim.health < 0.92 or rng.randf() < 0.35):
+					service = "repair"
+					status = "المنافس دخل ورشة التصليح"
+					return true
+			elif service == "repair":
+				sim.health = 1.0
 			else:
 				fatigue = 0.0
 				sim.boost = 1.0
 			service = "done"
-			stop_t = 0.0
 			status = "المنافس طلع من المحطة ورجع للطريق!"
 	return true
 
