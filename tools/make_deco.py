@@ -138,6 +138,7 @@ def l1():
     export("L1")
 
 
-for f in (b1, v1, l1):
+# V1 (مظلة الشمس) هسه من تصميم إبراهيم (Truck-Visor.glb) فما نولدها هنا
+for f in (b1, l1):
     f()
 print("DECO DONE", sorted(os.listdir(OUT)))

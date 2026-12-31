@@ -523,10 +523,25 @@ static func dress(tr: Dictionary, trl: Dictionary, trailer_kind: String, look: D
 	# ---------------- تاج السقف
 	match str(e.visor):
 		"lamps":
-			if _deco(body, "V1", Vector3(0, top - 0.05, roof_fz + 0.05), Vector3(hw * 0.95, 1, 1), Vector3(0.25, 0, 0)) == null:
-				Models.box(body, Vector3(hw * 2.0, 0.07, 0.45), Vector3(0, top - 0.05, roof_fz + 0.05), chrome, Vector3(0.25, 0, 0))
-			for i in 6:
-				leds.append(_lamp(body, 0.065, Vector3(-hw * 0.8 + i * hw * 0.32, top - 0.15, roof_fz - 0.15), white, Vector3(0.25, 0, 0)))
+			# مظلة الشمس من تصميمك (Truck-Visor): عرضها 2.36 م، تنمسك ورا حافة السقف وتطلع لكدام فوك الجامة
+			# الموديل واجهته لـ +Z فنلفه، والجلدة (Roof seal) قاعدتها على ارتفاع 0.142 فتنكعد على السقف بالضبط
+			var vz := _deco(body, "V1", Vector3(0, top - 0.142, roof_fz - 0.2), Vector3(hw * 1.9 / 2.36, 1, 1), Vector3(0, PI, 0))
+			var lenses: Array = []
+			if vz:
+				for c in vz.find_children("Lens*", "MeshInstance3D", true, false):
+					lenses.append(c)
+				# زجاج النقشة جوة العدسة: كهرماني بدون ضوه حتى العدسة بس تضوي وتطفى ويه النقشة
+				var prism := Models.mat(Color(1.0, 0.45, 0.05), 0.2, 0.15)
+				for c in vz.find_children("Fresnel*", "MeshInstance3D", true, false):
+					(c as MeshInstance3D).material_override = prism
+			if lenses.size() > 0:
+				# عدسات تصميمك نفسها تضوي بنقشة الأضواء
+				leds.append_array(lenses)
+			else:
+				if vz == null:
+					Models.box(body, Vector3(hw * 2.0, 0.07, 0.45), Vector3(0, top - 0.05, roof_fz + 0.05), chrome, Vector3(0.25, 0, 0))
+				for i in 6:
+					leds.append(_lamp(body, 0.065, Vector3(-hw * 0.8 + i * hw * 0.32, top - 0.15, roof_fz - 0.15), white, Vector3(0.25, 0, 0)))
 		"stars", "king":
 			var king: bool = str(e.visor) == "king"
 			var y0 := top + 0.05
