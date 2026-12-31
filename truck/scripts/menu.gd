@@ -257,6 +257,10 @@ func show_main() -> void:
 	var ch := int(TGame.data.get("chapter", 0))
 	_text("القصة: %d / %d فصول  •  الأداء %d%%  •  الزينة %d%%" % [mini(ch, Contracts.CHAPTERS.size()), Contracts.CHAPTERS.size(), Custom.perf_pct(), Custom.deco_pct()], 18)
 	_text("الفلوس: %s   •   التوصيلات: %d   •   الفوز: %d   •   السمعة: %d" % [TGame.money_str(int(TGame.data.money)), int(TGame.data.deliveries), int(TGame.data.wins), int(TGame.data.rep)], 16, Color(1, 0.85, 0.45))
+	if TGame.data.get("eco2_gift", false):
+		_text("🎁 تعويض: انضافلك 1,500,000 د.ع لأن الغرامات خفّت والأجور زادت. طوّر تريلتك!", 17, Color(0.45, 1, 0.6))
+		TGame.data.erase("eco2_gift")
+		TGame.save_game()
 	_space(10)
 	var first := _btn("القصة: مسيرة الأسطورة 🗺", func(): show_story(), Color(0.55, 0.3, 0.05), 64)
 	_btn("عقود توصيل حرة (فلوس)", func(): show_routes(), Color(0.12, 0.3, 0.45))

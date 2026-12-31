@@ -2611,19 +2611,19 @@ func _tow() -> void:
 		Game.goto("drive", spec)
 		return
 	car.fuel = maxf(car.fuel, car.stats["fuel"] * 0.3)
-	repairs += 150
-	_rescue("وصلت مساعدة الطريق: عدّلوك وعبّولك بانزين (١٥٠)", false)
+	repairs += 60
+	_rescue("وصلت مساعدة الطريق: عدّلوك وعبّولك بانزين (٦٠)", false)
 
 
 func _break_reward(kind: String) -> void:
 	broken_props += 1
 	if kind in ["house", "barn", "shack", "cabin", "mudhif", "building"]:
-		fines += 80
-		hud.toast("خربت ملك الناس! غرامة ٨٠", Color(1, 0.5, 0.4), 2.5)
+		fines += 40
+		hud.toast("خربت ملك الناس! غرامة ٤٠", Color(1, 0.5, 0.4), 2.5)
 		if exam_mode:
 			exam_faults.append("صدمت بناية")
 	elif kind in ["pole", "lamp", "palm", "tree"]:
-		fines += 25
+		fines += 10
 		if exam_mode and exam_faults.size() < 12:
 			exam_faults.append("صدمت عمود أو شجرة")
 
@@ -2736,8 +2736,8 @@ func _checkpoint_logic(f: Dictionary, kmh: float, delta: float) -> void:
 			hud.toast("الجندي: السلام عليكم... هويتك أخي", Color(0.85, 0.95, 1.0), 2.4)
 		elif car_s > fs + 1.0:
 			f["state"] = "passed"
-			fines += 100
-			hud.toast("عبرت السيطرة بدون توقف! غرامة ١٠٠", Color(1, 0.4, 0.3), 4.0)
+			fines += 50
+			hud.toast("عبرت السيطرة بدون توقف! غرامة ٥٠", Color(1, 0.4, 0.3), 4.0)
 			audio.play("error")
 			_open_arm(f)
 			if exam_mode:
@@ -2836,9 +2836,9 @@ func _update_sheep(delta: float) -> void:
 					hit = true
 			if hit:
 				sp["alive"] = false
-				fines += 60
+				fines += 30
 				damage = minf(damage + 0.01 * float(cargo.get("fragile", 0.3)), 1.0)
-				hud.toast("دهست غنمة! صاحبها زعلان — غرامة ٦٠", Color(1, 0.45, 0.35), 3.0)
+				hud.toast("دهست غنمة! صاحبها زعلان — غرامة ٣٠", Color(1, 0.45, 0.35), 3.0)
 				audio.play("crash", -4.0)
 				if exam_mode:
 					exam_faults.append("دهست غنمة")

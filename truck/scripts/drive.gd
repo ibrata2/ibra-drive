@@ -557,14 +557,44 @@ func _handle_actions() -> void:
 
 func _toggle_pause() -> void:
 	paused = not paused
+	# وقت الإيقاف يسكت صوت المحرك والبوري والمطر وكل شي، ويرجع وقت المتابعة
+	_set_quiet(paused)
 	if paused:
 		hud.show_panel("إيقاف مؤقت", "", [
 			["متابعة", func(): _toggle_pause()],
-			["إعادة الرحلة", func(): TGame.save_game(); get_tree().reload_current_scene()],
-			["القائمة الرئيسية", func(): TGame.save_game(); get_parent().call("goto_menu")],
+			["إعادة الرحلة", func(): _set_quiet(false); TGame.save_game(); get_tree().reload_current_scene()],
+			["القائمة الرئيسية", func(): _set_quiet(false); TGame.save_game(); get_parent().call("goto_menu")],
 		])
 	else:
 		hud.hide_panel()
+
+
+var _quiet_tw: Tween
+
+
+func _set_quiet(on: bool) -> void:
+	if audio:
+		audio.horn = false
+	if _quiet_tw:
+		_quiet_tw.kill()
+	var bus := AudioServer.get_bus_index("Master")
+	if on:
+		_quiet_tw = create_tween()
+		_quiet_tw.tween_method(func(v: float): AudioServer.set_bus_volume_db(bus, v), AudioServer.get_bus_volume_db(bus), -60.0, 0.25)
+		_quiet_tw.tween_callback(func(): AudioServer.set_bus_mute(bus, true))
+	else:
+		AudioServer.set_bus_mute(bus, false)
+		AudioServer.set_bus_volume_db(bus, _master_db())
+
+
+func _master_db() -> float:
+	var v: float = TGame.setting("volume", 0.8)
+	return linear_to_db(maxf(v, 0.001))
+
+
+func _exit_tree() -> void:
+	if paused:
+		_set_quiet(false)
 
 
 func _reset_to_road() -> void:
@@ -611,7 +641,7 @@ func _fuel_panel(f: Dictionary) -> void:
 	busy_facility = f.id
 	var liters := int((1.0 - player.fuel) * player.tank_l)
 	var cost := liters * 400
-	var rep_cost := int((1.0 - player.health) * 900000.0)
+	var rep_cost := int((1.0 - player.health) * 150000.0)
 	f.attendant.state = "walk"
 	hud.show_panel(f.name, "الخزان: %d%%  •  تحتاج %d لتر\nسعر الديزل 400 د.ع/لتر" % [int(player.fuel * 100), liters], [
 		["تعبئة كاملة (" + TGame.money_str(cost) + ")", func():
@@ -894,7 +924,7 @@ func _checkpoint_logic(dt: float) -> void:
 				checkpoint.arm_open = 1.0
 				player.v *= 0.7
 				player.impact(10.0, 0)
-				fines += 100000
+				fines += 15000
 				_cp_violation()
 			else:
 				player.s = line + 1.5 - (player.rect_s_max() - player.s)
@@ -903,7 +933,7 @@ func _checkpoint_logic(dt: float) -> void:
 
 func _cp_violation() -> void:
 	cp_state = "violation"
-	fines += 150000
+	fines += 25000
 	TGame.data.rep = int(TGame.data.rep) - 5
 	hud.warning("عبرت السيطرة بدون توقف!", 2.5)
 	hud.say("سيارة شرطة تلاحقك! اوكف على اليمين", 4.0)
@@ -936,7 +966,7 @@ func _police_logic(dt: float) -> void:
 	police.v_des = clampf(player.v + (target_s - police.s) * 0.4, 0.0, 45.0)
 	police.lane = 1 if player.lane != 1 else 0
 	if chase_t > 45.0 and player.v > 3.0:
-		fines += 100000
+		fines += 10000
 		chase_t = 0.0
 		hud.warning("ما وكفت! الغرامة زادت", 2.0)
 	if player.v < 0.8 and absf(police.s - player.s) < 25.0:
@@ -1170,17 +1200,21 @@ func _finish_trip() -> void:
 	player_done_t = elapsed
 	var base: int = trip.get("pay", 400000)
 	var cond := player.cargo_hp
-	var pay := int(base * (0.3 + 0.7 * cond))
+	# الحمولة المتضررة تنقص الأجرة بس ما تمحيها
+	var pay := int(base * (0.65 + 0.35 * cond))
 	var time_bonus := 0
 	var tl: float = trip.get("time_limit", -1.0)
 	if tl > 0.0:
-		time_bonus = int(base * 0.15) if hud.time_left > 0.0 else -int(base * 0.2)
+		time_bonus = int(base * 0.15) if hud.time_left > 0.0 else -int(base * 0.05)
 	var race_bonus := 0
 	var won := false
 	if race:
 		won = rival_done_t < 0.0 or player_done_t < rival_done_t
 		race_bonus = int(trip.get("prize", 150000)) if won else 0
-	var total := pay + time_bonus + race_bonus - fines
+	# الغرامات ما تاخذ أكثر من ربع الأجرة، والرحلة دائماً تطلعك بربح
+	var fine_paid := mini(fines, int(base * 0.25))
+	fines = fine_paid
+	var total := maxi(pay + time_bonus + race_bonus - fine_paid, int(base * 0.5))
 	TGame.data.money = int(TGame.data.money) + total
 	TGame.data.xp = int(TGame.data.xp) + int(100 + cond * 100 + (80 if won else 0))
 	TGame.data.rep = int(TGame.data.rep) + (10 if won else 3) + int(cond * 5)

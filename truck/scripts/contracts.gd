@@ -113,7 +113,7 @@ static func chapter_trip(i: int) -> Dictionary:
 	var c: Dictionary = CHAPTERS[i]
 	var t := make_trip(c.cargo, c.rival, c.time, c.weather, "delivery", c.from, c.to)
 	t.chapter = i
-	t.prize = 300000 + i * 120000
+	t.prize = 450000 + i * 150000
 	t.pay = int(t.pay * (1.0 + i * 0.12))
 	# المنافسين يقوون كل فصل (تريلاتهم مطوّرة)
 	t.rival_boost = i * 0.045
@@ -141,7 +141,8 @@ static func make_trip(cargo: String, rival: String, time: String, weather: Strin
 		"to_latin": CITIES[to].latin,
 		"biome": CITIES[to].biome if CITIES[to].biome != "center" else CITIES[from].biome,
 		"seed": 2027 + absi(hash(from + to)) % 9000,
-		"pay": c.pay,
+		# الأجرة أعلى حتى تكدر تطور تريلتك بسرعة
+		"pay": int(c.pay * 1.5),
 		"rival": rival if mode == "delivery" else "",
 		"hour": TIMES[time][0],
 		"weather": weather,

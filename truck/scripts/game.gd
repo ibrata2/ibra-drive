@@ -3,7 +3,7 @@ extends Node
 ## الحالة العامة: الحفظ، الإعدادات، الأزرار، الخط العربي
 ## برمجة وتطوير ابراهيم الخزرجي — https://ibraprogram.netlify.app/
 
-const VERSION := "0.5.2"
+const VERSION := "0.5.3"
 const SAVE_PATH := "user://save_%d.json"
 const SAVE_PATH_EMB := "user://truck_save_%d.json"
 const SITE := "https://ibraprogram.netlify.app/"
@@ -144,7 +144,12 @@ func load_game() -> void:
 		var j = JSON.parse_string(f.get_as_text())
 		if j is Dictionary:
 			_merge(data, j)
+			# تعويض مرة وحدة: الغرامات القديمة جانت تاخذ هواي فلوس
+			if not j.has("eco2") and int(data.get("deliveries", 0)) > 0:
+				data.money = int(data.money) + 1500000
+				data["eco2_gift"] = true
 			break
+	data["eco2"] = true
 	_sync_host_money(true)
 
 

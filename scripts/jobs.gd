@@ -381,7 +381,8 @@ func settle(c: Dictionary, result: Dictionary) -> Dictionary:
 		lines.append(["أجرة التوصيل", int(paid)])
 		if cap > 1.0:
 			lines.append(["(فيها سعة المقطورة +%d%%)" % int(round((cap - 1.0) * 100.0)), 0])
-		var dmg_cut := -paid * dmg
+		# أضرار الحمولة تنقص نص قيمتها بس (حتى ما تخسر الرحلة كلها)
+		var dmg_cut := -paid * dmg * 0.5
 		if dmg > 0.005:
 			lines.append(["أضرار الحمولة %d%%" % int(round(dmg * 100.0)), int(dmg_cut)])
 		total = paid + dmg_cut
@@ -395,7 +396,7 @@ func settle(c: Dictionary, result: Dictionary) -> Dictionary:
 				total += b
 				rep_d += 1
 			else:
-				var pen := -paid * clampf(late * 0.25, 0.1, 0.6)
+				var pen := -paid * clampf(late * 0.1, 0.05, 0.25)
 				lines.append(["تأخير %s ساعة" % str(snappedf(late, 0.1)), int(pen)])
 				total += pen
 				rep_d -= 1
@@ -425,6 +426,9 @@ func settle(c: Dictionary, result: Dictionary) -> Dictionary:
 		if v > 0:
 			lines.append([k[1], -v])
 			total -= v
+	# التوصيلة الناجحة دائماً تطلعك بربح: المصاريف والغرامات ما تنزلها تحت 40% من الأجرة
+	if result.get("delivered", false):
+		total = maxf(total, base * 0.4)
 	var final_pay := int(round(total))
 	var rep_before := rep()
 	t["rep"] = maxi(0, rep_before + rep_d)
