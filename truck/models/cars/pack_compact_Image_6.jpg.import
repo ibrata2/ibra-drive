@@ -1,0 +1,37 @@
+[remap]
+
+importer="texture"
+type="CompressedTexture2D"
+uid="uid://hx5w1qg37x8e"
+path="res://.godot/imported/pack_compact_Image_6.jpg-6c9c1196449f4bffdaf1f6c976b22017.ctex"
+metadata={
+"vram_texture": false
+}
+generator_parameters={
+"md5": "ea1bf36f3038859410e3fc2869ec2521"
+}
+
+[deps]
+
+source_file="res://truck/models/cars/pack_compact_Image_6.jpg"
+dest_files=["res://.godot/imported/pack_compact_Image_6.jpg-6c9c1196449f4bffdaf1f6c976b22017.ctex"]
+
+[params]
+
+compress/mode=0
+compress/high_quality=false
+compress/lossy_quality=0.7
+compress/hdr_compression=1
+compress/normal_map=0
+compress/channel_pack=0
+mipmaps/generate=true
+mipmaps/limit=-1
+roughness/mode=0
+roughness/src_normal=""
+process/fix_alpha_border=true
+process/premult_alpha=false
+process/normal_map_invert_y=false
+process/hdr_as_srgb=false
+process/hdr_clamp_exposure=false
+process/size_limit=0
+detect_3d/compress_to=1
