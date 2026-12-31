@@ -183,7 +183,15 @@ const GLB_FIT := {
 	"T05.glb": {"flip": true, "len": 6.6, "front": -5.7, "zones": true},
 	"T06.glb": {"flip": true, "len": 6.5, "front": -5.75, "own_wheels": true},
 	"T07.glb": {"flip": true, "len": 8.2, "front": -5.75, "own_wheels": true},
+	# تصاميم إبراهيم (بالحجم الحقيقي، واجهتها +Z): مكان العجلات مقاس من فتحات الرفارف نفسها
+	"H02.glb": {"flip": true, "len": 6.76, "front": -5.75, "wheels": {"f": -4.05, "r": [-1.05, 0.25]}},
+	"H03.glb": {"flip": true, "len": 8.77, "front": -7.75, "wheels": {"f": -6.45, "r": [-0.8, 0.4]}},
+	"H04.glb": {"flip": true, "len": 7.09, "front": -5.75, "wheels": {"f": -3.75, "r": [-0.7, 0.55]}},
+	"H05.glb": {"flip": true, "len": 6.76, "front": -5.75, "wheels": {"f": -4.05, "r": [-1.05, 0.25]}},
 }
+
+## عجلات الزينة: "gold" = عجلة الديكوترا الذهبية (W3) لتريلة اللاعب
+static var wheel_style := ""
 
 
 ## يحجّم مجسم GLB على طول محدد ويقعده على الأرض والواجهة باتجاه -Z
@@ -223,6 +231,19 @@ static func wheel(r: float, w: float, dual := false) -> Node3D:
 	var spin := Node3D.new()
 	spin.name = "spin"
 	root.add_child(spin)
+	if wheel_style == "gold":
+		var gg := try_glb("deco/W3.glb")
+		if gg:
+			# عجلة الديكوترا الذهبية (تصميمك): محورها على X، قطرها 1.05 م
+			var offs2 := [0.0] if not dual else [-w * 0.55, w * 0.55]
+			for o in offs2:
+				var gi2 := gg if o == offs2[0] else try_glb("deco/W3.glb")
+				var k := r * 2.0 / 1.05
+				gi2.scale = Vector3(k, k, k)
+				# الوجه الذهبي للبرة (اليمين واليسار)
+				gi2.position = Vector3(o, 0, 0)
+				spin.add_child(gi2)
+			return root
 	var g := try_glb("wheel_01.glb")
 	if g:
 		# عجلة التريلة الحقيقية (تصميمك): محورها على X
@@ -266,6 +287,8 @@ static func tractor(paint: Color, style := 0) -> Dictionary:
 		files = ["T06.glb"]
 	elif style == 7:
 		files = ["T07.glb"]
+	elif style >= 12 and style <= 15:
+		files = ["H0%d.glb" % (style - 10)]
 	var g: Node3D = null
 	var gfile := ""
 	for f in files:
@@ -351,13 +374,16 @@ static func tractor(paint: Color, style := 0) -> Dictionary:
 		merge(body, keep0)
 		return res
 	var fw_r := 0.52
+	var wcfg: Dictionary = GLB_FIT.get(gfile, {}).get("wheels", {}) if res.has("glb_node") else {}
+	var fz: float = wcfg.get("f", -TruckSim.WHEELBASE)
+	var rzs: Array = wcfg.get("r", [-0.68, 0.68])
 	for sx in [-1.0, 1.0]:
 		var w := wheel(fw_r, 0.32)
-		w.position = Vector3(sx * 1.05, fw_r, -TruckSim.WHEELBASE)
+		w.position = Vector3(sx * 1.05, fw_r, fz)
 		root.add_child(w)
 		res.wheels.append(w)
 		res.front_wheels.append(w)
-		for z in [-0.68, 0.68]:
+		for z in rzs:
 			var rw := wheel(fw_r, 0.26, true)
 			rw.position = Vector3(sx * 0.92, fw_r, z)
 			root.add_child(rw)

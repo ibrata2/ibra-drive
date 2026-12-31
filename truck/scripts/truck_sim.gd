@@ -330,5 +330,9 @@ func rect_s_min() -> float:
 	return s - 11.5
 
 
+## طول المقدمة الزايد (القاطرة الأمريكية أطول بمترين)
+var nose_extra := 0.0
+
+
 func rect_s_max() -> float:
-	return s + WHEELBASE + 1.7
+	return s + WHEELBASE + 1.7 + nose_extra

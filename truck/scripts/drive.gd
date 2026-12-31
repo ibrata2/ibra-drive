@@ -195,7 +195,10 @@ func _spawn() -> void:
 	player = _make_sim(cargo, 1.0)
 	var paint := Color(TGame.data.truck_color[0], TGame.data.truck_color[1], TGame.data.truck_color[2])
 	Custom.apply_sim(player)
+	Models.wheel_style = str(Custom.eq("rims").get("id", "std"))
+	player.nose_extra = 2.0 if int(Custom.eq("tractor").style) == 13 else 0.0
 	pv = TruckVisual.new(player, road, self, Custom.paint_color(), cargo.trailer, cargo.get("load", ""), int(Custom.eq("tractor").style))
+	Models.wheel_style = ""
 	pv.dress()
 	player.on_hit = _on_player_hit
 	trucks.append(player)
@@ -206,7 +209,11 @@ func _spawn() -> void:
 		rival = _make_sim(cargo, 1.0)
 		rival.mode = TGame.STEER_AUTO
 		ai = RivalAI.new(rival, rd.persona)
-		rv = TruckVisual.new(rival, road, self, rd.color, cargo.trailer, cargo.get("load", ""), 1)
+		# الملك يسوق قاطرته الذهبية بعجلات ذهب
+		var king: bool = str(rd.persona) == "king"
+		Models.wheel_style = "gold" if king else ""
+		rv = TruckVisual.new(rival, road, self, rd.color, cargo.trailer, cargo.get("load", ""), 14 if king else 1)
+		Models.wheel_style = ""
 		rv.dress(Custom.RIVAL_LOOKS.get(rd.persona, Custom.RIVAL_LOOKS.calm))
 		# كل فصل المنافسين تريلاتهم أقوى
 		var rb: float = float(trip.get("rival_boost", 0.0))

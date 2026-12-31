@@ -123,10 +123,12 @@ var map: TruckMap
 func rebuild_truck() -> void:
 	for c in truck_root.get_children():
 		c.queue_free()
+	Models.wheel_style = str(Custom.eq("rims").get("id", "std"))
 	var tr := Models.tractor(Custom.paint_color(), int(Custom.eq("tractor").style))
 	truck_root.add_child(tr.root)
 	tr.root.position = Vector3(0, 0, -2.0)
 	var trl := Models.trailer("box")
+	Models.wheel_style = ""
 	tr.root.add_child(trl.root)
 	trl.root.position = Vector3(0, 0, -0.3)
 	var leds := Custom.dress(tr, trl, "box")

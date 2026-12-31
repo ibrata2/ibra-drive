@@ -8,7 +8,7 @@ extends RefCounted
 const CATS := [
 	["engine", "المحرك", "perf"], ["gearbox", "الكير", "perf"], ["tires", "التايرات", "perf"], ["brakes", "الفرامل", "perf"], ["tank", "خزان الوقود", "perf"],
 	["tractor", "القاطرة", "look"], ["paint", "صبغ القاطرة", "look"], ["trailer", "المقطورة", "look"], ["mural", "رسوم المقطورة", "look"],
-	["bumper", "الدعامية الأمامية", "deco"], ["visor", "تاج السقف", "deco"], ["neon", "النيون والأضواء", "deco"], ["lamps", "مصابيح الزينة", "deco"],
+	["rims", "الجنط والعجلات", "look"], ["bumper", "الدعامية الأمامية", "deco"], ["visor", "تاج السقف", "deco"], ["neon", "النيون والأضواء", "deco"], ["lamps", "مصابيح الزينة", "deco"],
 	["led", "نقشة الأضواء", "deco"], ["horn", "الهورن", "deco"], ["interior", "كماليات الكابينة", "deco"],
 ]
 
@@ -42,7 +42,10 @@ const PARTS := {
 	],
 	"tractor": [
 		{"id": "rafidain", "name": "قاطرة الرافدين (كاب أوفر)", "price": 0, "desc": "تصميمك T01", "style": 0},
-		{"id": "classic", "name": "القاطرة الكلاسيكية", "price": 900000, "desc": "كابينة عالية بسقف نوم وشبك كروم", "style": 9},
+		{"id": "classic", "name": "القاطرة الكلاسيكية", "price": 900000, "desc": "تصميمك: كاب أوفر أبيض لؤلؤي بخطوط ذهبية وسقف نوم عالي", "style": 12},
+		{"id": "longnose", "name": "القاطرة الأمريكية (مقدمة طويلة)", "price": 1900000, "desc": "تصميمك: زرقة كوبالت بمداخن كروم وسقف نوم", "style": 13},
+		{"id": "father", "name": "قاطرة أبوي القديمة (1980)", "price": 0, "gift": 11, "desc": "تصميمك: حمرة باهتة، رفيقة الطريق من زمان", "style": 15},
+		{"id": "kingtruck", "name": "قاطرة ملك الطرق الذهبية", "price": 0, "gift": 12, "desc": "تصميمك: ذهب ولهب ونجوم ومصابيح. تنفتح من تغلب الملك", "style": 14},
 		{"id": "euro", "name": "القاطرة الأوروبية", "price": 1500000, "desc": "تصميمك: كابينة حديثة تنصبغ بأي لون", "style": 5},
 		{"id": "volvo", "name": "قاطرة فولفو FH (مستعملة)", "price": 1200000, "desc": "شاصي طويل 6×4، شغل ثقيل", "style": 7},
 		{"id": "scania", "name": "قاطرة سكانيا", "price": 2600000, "desc": "قاطرة السفر الطويل الأشهر بطرق العراق (لونها الأصلي)", "style": 6},
@@ -85,6 +88,10 @@ const PARTS := {
 		{"id": "malwiya", "name": "ملوية سامراء", "price": 0, "gift": 6},
 		{"id": "father", "name": "على خطى أبوي", "price": 0, "gift": 11, "desc": "رسمة تريلة أبوك"},
 		{"id": "custom", "name": "صورتك أنت (من جهازك)", "price": 500000, "desc": "اختار أي صورة وتنطبع على جوانب المقطورة"},
+	],
+	"rims": [
+		{"id": "std", "name": "العجلات الأصلية", "price": 0, "deco": 0},
+		{"id": "gold", "name": "عجلات ديكوترا ذهبية", "price": 700000, "deco": 3, "desc": "تصميمك: جنط ذهب مراية بنجمة كروم، للقاطرة والمقطورة"},
 	],
 	"bumper": [
 		{"id": "none", "name": "الدعامية الأصلية", "price": 0, "deco": 0},
@@ -162,14 +169,13 @@ static func data() -> Dictionary:
 		if not d.equip.has(k):
 			d.equip[k] = df.equip[k]
 	# هدايا الفصول اللي عبرتها قبل هالتحديث
-	var done := int(d.get("gifts_done", 0))
+	# هدايا كل الفصول اللي عبرتها (حتى الهدايا اللي انضافت بتحديث جديد)
 	var ch := mini(int(TGame.data.get("chapter", 0)), GIFTS.size())
-	while done < ch:
+	for done in ch:
 		for g in GIFTS[done]:
 			if d.owned.has(g[0]) and not g[1] in d.owned[g[0]]:
 				d.owned[g[0]].append(g[1])
-		done += 1
-	d["gifts_done"] = maxi(done, int(d.get("gifts_done", 0)))
+	d["gifts_done"] = maxi(ch, int(d.get("gifts_done", 0)))
 	return d
 
 
@@ -204,8 +210,8 @@ const GIFTS := [
 	[["visor", "stars"], ["interior", "fur"]],
 	[["trailer", "mirror"], ["led", "p3"]],
 	[["bumper", "big"], ["horn", "heavy"]],
-	[["mural", "father"], ["paint", "legend"]],
-	[["visor", "king"], ["neon", "full"], ["horn", "song"]],
+	[["mural", "father"], ["paint", "legend"], ["tractor", "father"]],
+	[["visor", "king"], ["neon", "full"], ["horn", "song"], ["tractor", "kingtruck"]],
 ]
 
 
@@ -686,6 +692,9 @@ const RepaintShader := preload("res://truck/shaders/repaint.gdshader")
 
 
 ## صبغ قاطرة التصميم (GLB): الأحمر يتحول للون المختار
+const BODY_MATS := ["Pearl ivory", "Midnight cobalt", "Cobalt highlight", "Oxide red", "Show gold"]
+
+
 static func repaint(n: Node, col: Color, metal: float) -> void:
 	if n is MeshInstance3D and (n as MeshInstance3D).mesh:
 		var mi := n as MeshInstance3D
@@ -693,7 +702,15 @@ static func repaint(n: Node, col: Color, metal: float) -> void:
 			var m0 = mi.get_surface_override_material(i)
 			if m0 == null:
 				m0 = mi.mesh.surface_get_material(i)
-			if not (m0 is StandardMaterial3D) or (m0 as StandardMaterial3D).albedo_texture == null:
+			if m0 is StandardMaterial3D and (m0 as StandardMaterial3D).albedo_texture == null:
+				# تصاميم إبراهيم بدون صور: نصبغ مادة جسم القاطرة بس (الكروم والزجاج والمصابيح تبقى)
+				var mn: String = str(m0.resource_name)
+				for bn in BODY_MATS:
+					if mn.begins_with(bn):
+						mi.set_surface_override_material(i, Models.mat(col, maxf(metal, 0.35), 0.28))
+						break
+				continue
+			if not (m0 is StandardMaterial3D):
 				continue
 			var sm: StandardMaterial3D = m0
 			var sh := ShaderMaterial.new()
