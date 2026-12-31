@@ -3,7 +3,7 @@ extends Node
 ## الحالة العامة: الحفظ، الإعدادات، الأزرار، الخط العربي
 ## برمجة وتطوير ابراهيم الخزرجي — https://ibraprogram.netlify.app/
 
-const VERSION := "0.5.1"
+const VERSION := "0.5.2"
 const SAVE_PATH := "user://save_%d.json"
 const SAVE_PATH_EMB := "user://truck_save_%d.json"
 const SITE := "https://ibraprogram.netlify.app/"

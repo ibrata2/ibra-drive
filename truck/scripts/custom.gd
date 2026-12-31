@@ -375,6 +375,36 @@ static func star_mesh(r: float, thick := 0.04) -> Mesh:
 	return st.commit()
 
 
+## قطعة زينة مصممة (models/deco) — الكروم ياخذ مادة الكروم مال اللعبة حتى يعكس السما
+static func _deco(parent: Node3D, name: String, pos: Vector3, sc: Vector3, rot := Vector3.ZERO) -> Node3D:
+	var n := Models.try_glb("deco/%s.glb" % name)
+	if n == null:
+		return null
+	var chrome := Models.chrome()
+	for c in n.find_children("*", "MeshInstance3D", true, false):
+		var mi := c as MeshInstance3D
+		for si in mi.mesh.get_surface_count():
+			var m := mi.mesh.surface_get_material(si)
+			if m and m.resource_name.begins_with("chrome"):
+				mi.set_surface_override_material(si, chrome)
+	n.position = pos
+	n.rotation = rot
+	n.scale = sc
+	parent.add_child(n)
+	return n
+
+
+## مصباح زينة بإطار كروم (L1): العدسة تضوي والإطار حولها
+static func _lamp(parent: Node3D, r: float, pos: Vector3, m: Material, rot := Vector3.ZERO) -> MeshInstance3D:
+	var lens := Models.sphere(parent, r, pos, m, 8)
+	lens.scale = Vector3(1, 1, 0.55)
+	lens.rotation = rot
+	var k := r / 0.055
+	if _deco(parent, "L1", pos + Basis.from_euler(rot) * Vector3(0, 0, 0.012 * k), Vector3(k, k, k), rot) == null:
+		lens.scale = Vector3.ONE
+	return lens
+
+
 static func _star(parent: Node3D, r: float, pos: Vector3, m: Material) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	mi.mesh = star_mesh(r)
@@ -385,11 +415,68 @@ static func _star(parent: Node3D, r: float, pos: Vector3, m: Material) -> MeshIn
 
 
 ## حدود القاطرة (حتى القطع تنركب صح على أي تصميم)
+static var _roof_cache := {}
+
+
 static func tractor_bounds(tr: Dictionary) -> Dictionary:
 	if tr.has("glb_node"):
 		var ab: AABB = Models._aabb(tr.glb_node, tr.glb_node.transform)
-		return {"front": ab.position.z, "top": ab.position.y + ab.size.y, "hw": ab.size.x * 0.5}
-	return {"front": -5.6, "top": 3.9, "hw": 1.25}
+		var res := {"front": ab.position.z, "top": ab.position.y + ab.size.y, "hw": ab.size.x * 0.5}
+		var rf := _cab_roof(tr.glb_node, ab)
+		res["roof"] = rf.y
+		res["roof_front"] = rf.z
+		return res
+	return {"front": -5.6, "top": 3.9, "hw": 1.25, "roof": 3.9, "roof_front": -5.3}
+
+
+## سقف الكابينة الحقيقي وحافته الأمامية من نقاط الموديل (مو أعلى نقطة، لأن الأنتين والهورن أعلى من السقف)
+static func _cab_roof(node: Node3D, ab: AABB) -> Vector3:
+	var key: String = str(node.scene_file_path) + str(ab)
+	if _roof_cache.has(key):
+		return _roof_cache[key]
+	var ys: Array = []
+	var pts: Array = []
+	var stack: Array = [[node, node.transform]]
+	var cx := ab.position.x + ab.size.x * 0.5
+	var hw := ab.size.x * 0.5
+	while not stack.is_empty():
+		var it: Array = stack.pop_back()
+		var n: Node = it[0]
+		var xf: Transform3D = it[1]
+		if n is MeshInstance3D and (n as MeshInstance3D).mesh:
+			var m: Mesh = (n as MeshInstance3D).mesh
+			for si in m.get_surface_count():
+				var v: PackedVector3Array = m.surface_get_arrays(si)[Mesh.ARRAY_VERTEX]
+				var step := maxi(1, v.size() / 2500)
+				for k in range(0, v.size(), step):
+					var p: Vector3 = xf * v[k]
+					if absf(p.x - cx) < hw * 0.6 and p.z < ab.position.z + ab.size.z * 0.55:
+						pts.append(p)
+						ys.append(p.y)
+		for c in n.get_children():
+			if c is Node3D:
+				stack.append([c, xf * (c as Node3D).transform])
+	var out := Vector3(0, ab.position.y + ab.size.y, ab.position.z + 0.3)
+	if ys.size() > 50:
+		ys.sort()
+		var top: float = ys[int(ys.size() * 0.985)]
+		var y_lo: float = ab.position.y + (top - ab.position.y) * 0.6
+		# وجه الكابينة الأمامي بالنص الفوكاني
+		var zf := INF
+		for p in pts:
+			if p.y > y_lo and p.y <= top:
+				zf = minf(zf, p.z)
+		# أعلى نقطة على الوجه الأمامي = نهاية الجامة (مو سبويلر السقف اللي ورا)
+		# الجامة ممكن تكون مايلة لورا لحد 35 درجة
+		var yf := y_lo
+		var zt := zf
+		for p in pts:
+			if p.y <= top + 0.02 and p.z < zf + 0.3 + maxf(p.y - y_lo, 0.0) * 0.7 and p.y > yf:
+				yf = p.y
+				zt = p.z
+		out = Vector3(0, yf, zt if zf < INF else out.z)
+	_roof_cache[key] = out
+	return out
 
 
 ## يركب الزينة على القاطرة والمقطورة • يرجع مصابيح الزينة الجديدة (تنضاف لشيدر الأضواء)
@@ -399,7 +486,8 @@ static func dress(tr: Dictionary, trl: Dictionary, trailer_kind: String, look: D
 	var body: Node3D = tr.body
 	var b := tractor_bounds(tr)
 	var fz: float = b.front
-	var top: float = b.top
+	var top: float = b.roof
+	var roof_fz: float = b.roof_front
 	var hw: float = b.hw
 	var chrome := Models.chrome()
 	var white := Models.mat(Color.WHITE, 0, 0.3, 0.0)
@@ -407,9 +495,10 @@ static func dress(tr: Dictionary, trl: Dictionary, trailer_kind: String, look: D
 	# ---------------- الدعامية الأمامية
 	match str(e.bumper):
 		"chrome":
-			Models.box(body, Vector3(hw * 2.1, 0.34, 0.3), Vector3(0, 0.95, fz - 0.2), chrome)
+			if _deco(body, "B1", Vector3(0, 0.95, fz - 0.2), Vector3(hw, 1, 1)) == null:
+				Models.box(body, Vector3(hw * 2.1, 0.34, 0.3), Vector3(0, 0.95, fz - 0.2), chrome)
 			for i in 9:
-				leds.append(Models.sphere(body, 0.05, Vector3(-hw + 0.1 + i * hw * 0.24, 0.95, fz - 0.36), white, 6))
+				leds.append(_lamp(body, 0.05, Vector3(-hw + 0.1 + i * hw * 0.24, 0.95, fz - 0.37), white))
 		"big", "monster":
 			var big: bool = str(e.bumper) == "monster"
 			var w := hw * (2.6 if big else 2.25)
@@ -434,26 +523,27 @@ static func dress(tr: Dictionary, trl: Dictionary, trailer_kind: String, look: D
 	# ---------------- تاج السقف
 	match str(e.visor):
 		"lamps":
-			Models.box(body, Vector3(hw * 2.0, 0.07, 0.45), Vector3(0, top - 0.05, fz + 0.05), chrome, Vector3(0.25, 0, 0))
+			if _deco(body, "V1", Vector3(0, top - 0.05, roof_fz + 0.05), Vector3(hw * 0.95, 1, 1), Vector3(0.25, 0, 0)) == null:
+				Models.box(body, Vector3(hw * 2.0, 0.07, 0.45), Vector3(0, top - 0.05, roof_fz + 0.05), chrome, Vector3(0.25, 0, 0))
 			for i in 6:
-				leds.append(Models.sphere(body, 0.07, Vector3(-hw * 0.8 + i * hw * 0.32, top - 0.12, fz - 0.12), white, 8))
+				leds.append(_lamp(body, 0.065, Vector3(-hw * 0.8 + i * hw * 0.32, top - 0.15, roof_fz - 0.15), white, Vector3(0.25, 0, 0)))
 		"stars", "king":
 			var king: bool = str(e.visor) == "king"
 			var y0 := top + 0.05
-			Models.box(body, Vector3(hw * 2.1, 0.08, 0.6), Vector3(0, y0, fz + 0.15), chrome)
-			Models.box(body, Vector3(hw * 2.1, 0.55, 0.06), Vector3(0, y0 + 0.3, fz - 0.12), chrome, Vector3(-0.2, 0, 0))
+			Models.box(body, Vector3(hw * 2.1, 0.08, 0.6), Vector3(0, y0, roof_fz + 0.15), chrome)
+			Models.box(body, Vector3(hw * 2.1, 0.55, 0.06), Vector3(0, y0 + 0.3, roof_fz - 0.12), chrome, Vector3(-0.2, 0, 0))
 			for i in 9:
-				leds.append(Models.box(body, Vector3(hw * 0.18, 0.12, 0.03), Vector3(-hw * 0.9 + i * hw * 0.225, y0 + 0.2, fz - 0.17), white, Vector3(-0.2, 0, 0)))
+				leds.append(Models.box(body, Vector3(hw * 0.18, 0.12, 0.03), Vector3(-hw * 0.9 + i * hw * 0.225, y0 + 0.2, roof_fz - 0.17), white, Vector3(-0.2, 0, 0)))
 			for i in 5:
-				leds.append(_star(body, 0.17, Vector3(-hw * 0.8 + i * hw * 0.4, y0 + 0.75, fz - 0.05), white))
+				leds.append(_star(body, 0.17, Vector3(-hw * 0.8 + i * hw * 0.4, y0 + 0.75, roof_fz - 0.05), white))
 			if king:
 				# أبواق كروم طويلة (أندون) فوق السقف مثل الديكوترا
 				for i in 6:
 					var x := -hw * 0.85 + i * hw * 0.34
-					var hrn := Models.cyl(body, 0.07, 1.3, Vector3(x, y0 + 0.35, fz + 0.6), chrome, Vector3(PI / 2 - 0.35, 0, 0), 10, 0.16)
-					leds.append(Models.sphere(body, 0.06, Vector3(x, y0 + 0.6, fz - 0.05), white, 6))
+					var hrn := Models.cyl(body, 0.07, 1.3, Vector3(x, y0 + 0.35, roof_fz + 0.6), chrome, Vector3(PI / 2 - 0.35, 0, 0), 10, 0.16)
+					leds.append(Models.sphere(body, 0.06, Vector3(x, y0 + 0.6, roof_fz - 0.05), white, 6))
 				for sx in [-1.0, 1.0]:
-					leds.append(_star(body, 0.24, Vector3(sx * hw * 1.05, y0 + 0.55, fz + 0.1), white))
+					leds.append(_star(body, 0.24, Vector3(sx * hw * 1.05, y0 + 0.55, roof_fz + 0.1), white))
 	# ---------------- النيون
 	var neon: String = str(e.neon)
 	var thw: float = float(trl.get("hw", 1.285)) if trl else 1.285
@@ -488,7 +578,7 @@ static func dress(tr: Dictionary, trl: Dictionary, trailer_kind: String, look: D
 	# ---------------- لوحة الاسم على الواجهة
 	var plate := str(e.get("plate", data().get("plate", "") if look.is_empty() else ""))
 	if plate != "" and str(e.visor) in ["stars", "king"]:
-		var lb := Models.label(body, plate, Vector3(0, top + 0.32, fz - 0.2), 64, Color(1, 0.85, 0.35), Vector3(-0.2, PI, 0), 0.0042)
+		var lb := Models.label(body, plate, Vector3(0, top + 0.32, roof_fz - 0.2), 64, Color(1, 0.85, 0.35), Vector3(-0.2, PI, 0), 0.0042)
 		lb.shaded = false
 	# ---------------- لون ومعدن المقطورة + الرسوم
 	if trl and trailer_kind in ["box", "reefer"]:
