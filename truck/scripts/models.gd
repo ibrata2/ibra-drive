@@ -106,6 +106,9 @@ static var _props := {}
 
 static func prop(name: String) -> Node3D:
 	var p := "res://truck/models/props/" + name + ".glb"
+	if not ResourceLoader.exists(p):
+		# نفس موديلات IBRA DRIVE (ما ننسخها مرتين)
+		p = "res://models/" + name + ".glb"
 	if not _props.has(name):
 		_props[name] = load(p) if ResourceLoader.exists(p) else null
 	var ps: PackedScene = _props[name]

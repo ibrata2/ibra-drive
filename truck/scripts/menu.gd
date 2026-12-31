@@ -258,7 +258,7 @@ func show_main() -> void:
 	_text("القصة: %d / %d فصول  •  الأداء %d%%  •  الزينة %d%%" % [mini(ch, Contracts.CHAPTERS.size()), Contracts.CHAPTERS.size(), Custom.perf_pct(), Custom.deco_pct()], 18)
 	_text("الفلوس: %s   •   التوصيلات: %d   •   الفوز: %d   •   السمعة: %d" % [TGame.money_str(int(TGame.data.money)), int(TGame.data.deliveries), int(TGame.data.wins), int(TGame.data.rep)], 16, Color(1, 0.85, 0.45))
 	if TGame.data.get("eco2_gift", false):
-		_text("🎁 تعويض: انضافلك 1,500,000 د.ع لأن الغرامات خفّت والأجور زادت. طوّر تريلتك!", 17, Color(0.45, 1, 0.6))
+		_text("🎁 تعويض: انضافلك " + TGame.money_str(1500000) + " لأن الغرامات خفّت والأجور زادت. طوّر تريلتك!", 17, Color(0.45, 1, 0.6))
 		TGame.data.erase("eco2_gift")
 		TGame.save_game()
 	_space(10)
@@ -273,7 +273,7 @@ func show_main() -> void:
 	elif not TGame.is_mobile():
 		_btn("خروج", func(): get_tree().quit(), Color(0.25, 0.08, 0.06))
 	_space(14)
-	_text("برمجة وتطوير ابراهيم الخزرجي  •  v" + TGame.VERSION, 14, Color(0.6, 0.63, 0.68))
+	_text("برمجة وتطوير ابراهيم الخزرجي  •  IBRA DRIVE v" + str(ProjectSettings.get_setting("application/config/version", "")), 14, Color(0.6, 0.63, 0.68))
 	first.grab_focus()
 
 

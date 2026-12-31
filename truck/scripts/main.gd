@@ -21,6 +21,8 @@ func _exit_tree() -> void:
 
 
 func _ready() -> void:
+	# نفس فلوس IBRA DRIVE: نقرا الرصيد كل ما تدخل أساطير الطرق
+	TGame.pull_money()
 	if TGame.arg("drive") != "" or TGame.arg("s") != "" or TGame.arg("test") != "" or TGame.arg("legends-test") != "":
 		if TGame.arg("free") != "":
 			TGame.trip = Contracts.make_trip("dates", "", "afternoon", "clear", "free")

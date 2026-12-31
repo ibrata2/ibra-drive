@@ -172,23 +172,43 @@ func save_game() -> void:
 	_sync_host_money(false)
 
 
-## داخل IBRA DRIVE: نفس الفلوس (coins) للعبتين
-func _sync_host_money(pull: bool) -> void:
-	# اقتصاد التريلات بالدينار منفصل عن نقاط IBRA DRIVE (الأرقام مختلفة تماماً)
-	if true or not embedded:
-		return
+## فلوس وحدة ويه IBRA DRIVE: كل 1 من فلوس درايف = 1000 دينار بأساطير الطرق
+const COIN := 1000
+
+
+func _host() -> Node:
+	if not embedded or arg("legends-test") != "" or arg("test") != "":
+		return null
 	var host := get_node_or_null("/root/Game")
-	if host == null or host == self or not ("data" in host):
+	if host == null or host == self or not ("data" in host) or not (host.data as Dictionary).has("coins"):
+		return null
+	return host
+
+
+func _sync_host_money(pull: bool) -> void:
+	var host := _host()
+	if host == null:
 		return
 	var hd: Dictionary = host.data
-	if not hd.has("coins"):
-		return
 	if pull:
-		data.money = int(hd.coins)
+		data.money = int(hd.coins) * COIN + clampi(int(data.get("money_rem", 0)), 0, COIN - 1)
 	else:
-		hd.coins = int(data.money)
-		if host.has_method("save_game"):
-			host.call("save_game")
+		var m := maxi(int(data.money), 0)
+		var c := m / COIN
+		data["money_rem"] = m - c * COIN
+		if int(hd.coins) != c:
+			hd.coins = c
+			if host.has_method("save_game"):
+				host.call("save_game")
+
+
+## يقرا رصيد درايف من جديد (يتنادى وقت تدخل أساطير الطرق)
+func pull_money() -> void:
+	_sync_host_money(true)
+
+
+func shared_money() -> bool:
+	return _host() != null
 
 
 func setting(k: String, def = null):
@@ -219,13 +239,16 @@ static func is_mobile() -> bool:
 	return OS.has_feature("mobile") or OS.has_feature("android") or OS.has_feature("ios") or OS.get_cmdline_user_args().has("--mobile")
 
 
+## المبلغ مثل ما ينكتب: نفس فلوس IBRA DRIVE (كل 1000 دينار = 1 من فلوس درايف)
 static func money_str(v: int) -> String:
-	var s := str(absi(v))
+	var shared: bool = TGame.shared_money()
+	var c := int(round(v / float(COIN))) if shared else v
+	var s := str(absi(c))
 	var out := ""
 	while s.length() > 3:
 		out = "," + s.substr(s.length() - 3) + out
 		s = s.substr(0, s.length() - 3)
-	return ("-" if v < 0 else "") + s + out + " د.ع"
+	return ("-" if c < 0 else "") + s + out + (" فلوس" if shared else " د.ع")
 
 
 static func arg(name: String, def := "") -> String:

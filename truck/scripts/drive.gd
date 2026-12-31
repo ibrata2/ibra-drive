@@ -643,7 +643,7 @@ func _fuel_panel(f: Dictionary) -> void:
 	var cost := liters * 400
 	var rep_cost := int((1.0 - player.health) * 150000.0)
 	f.attendant.state = "walk"
-	hud.show_panel(f.name, "الخزان: %d%%  •  تحتاج %d لتر\nسعر الديزل 400 د.ع/لتر" % [int(player.fuel * 100), liters], [
+	hud.show_panel(f.name, "الخزان: %d%%  •  تحتاج %d لتر\nسعر الديزل: %s لكل 10 لتر" % [int(player.fuel * 100), liters, TGame.money_str(4000)], [
 		["تعبئة كاملة (" + TGame.money_str(cost) + ")", func():
 			if TGame.data.money >= cost:
 				TGame.data.money -= cost
@@ -675,12 +675,12 @@ func _close_facility(f: Dictionary) -> void:
 func _rest_panel() -> void:
 	busy_facility = rest.id
 	hud.show_panel(rest.name, "التعب: %d%%\nاستريح شوية وكمّل الطريق" % int(fatigue * 100), [
-		["استكان جاي (1,000 د.ع)", func():
+		["استكان جاي (" + TGame.money_str(1000) + ")", func():
 			TGame.data.money -= 1000
 			fatigue = maxf(fatigue - 0.35, 0.0)
 			hud.say("جاي مهيّل ✓ التعب نزل", 2.0)
 			_close_facility({"id": rest.id}), Color(0.5, 0.25, 0.1)],
-		["لفة كباب وجاي (6,000 د.ع)", func():
+		["لفة كباب وجاي (" + TGame.money_str(6000) + ")", func():
 			TGame.data.money -= 6000
 			fatigue = 0.0
 			player.boost = 1.0
