@@ -403,7 +403,7 @@ static func tractor(paint: Color, style := 0) -> Dictionary:
 
 # ================================================================== المقطورات
 const TRAILER_LEN := 13.2
-const TRAILER_AXLE := 9.6
+const TRAILER_AXLE := 10.05   # وسط المحاور الثلاث بمقطورات إبراهيم (مقاسة من الأقواس)
 
 
 ## الأصل = نقطة الربط (Kingpin)، المقطورة ممتدة باتجاه +Z
@@ -416,9 +416,12 @@ static func trailer(kind: String, cargo: String = "") -> Dictionary:
 	var frame_m := mat(Color(0.1, 0.1, 0.11), 0.5, 0.5)
 	var white := mat(Color(0.92, 0.92, 0.9), 0.2, 0.45)
 	var L := TRAILER_LEN
-	var file := {"box": "trailer_01_box.glb", "tanker": "trailer_02_tanker.glb", "container": "trailer_03_container.glb",
-		"flatbed": "trailer_05_flatbed.glb", "reefer": "trailer_06_reefer.glb"}.get(kind, "")
+	var file := {"box": "R1.glb", "tanker": "trailer_02_tanker.glb", "container": "R5.glb",
+		"flatbed": "R4.glb", "reefer": "R2.glb", "carrier": "R6.glb"}.get(kind, "")
 	var g := try_glb(file) if file != "" else null
+	# مقطورات إبراهيم (R1 صندوق، R2 تبريد، R4 مسطحة، R5 حاوية، R6 ناقلة سيارات): نفس الشاصي وبقياسها الحقيقي،
+	# واجهتها على +Z، والمحاور الثلاث مقاسة من أقواس العجلات
+	var mine: bool = str(file).begins_with("R")
 	# الشاصي والأرجل
 	box(body, Vector3(1.0, 0.28, L - 0.6), Vector3(0, 1.08, L * 0.5 - 0.3), frame_m)
 	var legs := Node3D.new()
@@ -429,7 +432,24 @@ static func trailer(kind: String, cargo: String = "") -> Dictionary:
 		box(legs, Vector3(0.3, 0.05, 0.3), Vector3(sx, -0.95, 0), frame_m)
 	res.legs = legs
 	var own_wheels := false
-	if g:
+	if g and mine:
+		var hold := Node3D.new()
+		hold.add_child(g)
+		g.rotation.y = PI
+		g.position = Vector3(0, 0, 6.5)
+		body.add_child(hold)
+		res.hw = 1.27
+		res.top = 3.98 if kind in ["box", "reefer"] else 2.6
+		res.glb = true
+		res.mine = true
+		legs.visible = false
+		if kind == "flatbed":
+			var cg2 := Node3D.new()
+			cg2.position = Vector3(0, 1.42, 0)
+			body.add_child(cg2)
+			res.cargo = cg2
+			_flat_cargo(cg2, cargo)
+	elif g:
 		own_wheels = kind == "tanker"
 		var tf := fit_glb(g, L, 0.0, kind in ["box", "tanker"])
 		body.add_child(tf)
@@ -492,7 +512,7 @@ static func trailer(kind: String, cargo: String = "") -> Dictionary:
 		for i in 12:
 			res.deco.append(sphere(body, 0.04, Vector3(sx * 1.3, 1.25, 0.6 + i * 1.08), mat(Color.WHITE, 0, 0.3, 0.0), 6))
 	# حماية جانبية
-	for sx in ([] if own_wheels else [-1.0, 1.0]):
+	for sx in ([] if (own_wheels or mine and g) else [-1.0, 1.0]):
 		box(body, Vector3(0.04, 0.12, 5.0), Vector3(sx * 1.2, 0.75, 4.6), mat(Color(0.75, 0.75, 0.75), 0.7, 0.3))
 	if own_wheels:
 		# الموديل بعجلاته وأرجله
@@ -501,7 +521,7 @@ static func trailer(kind: String, cargo: String = "") -> Dictionary:
 		return res
 	# ثلاث محاور
 	var r := 0.5
-	for z in [TRAILER_AXLE - 1.3, TRAILER_AXLE, TRAILER_AXLE + 1.3]:
+	for z in [TRAILER_AXLE - 1.35, TRAILER_AXLE, TRAILER_AXLE + 1.3]:
 		for sx in [-1.0, 1.0]:
 			var w := wheel(r, 0.25, true)
 			w.position = Vector3(sx * 0.95, r, z)

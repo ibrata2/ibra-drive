@@ -8,6 +8,7 @@ const DriveScene := preload("res://scripts/drive_world.gd")
 const MenuScene := preload("res://scripts/menu.gd")
 const StoryScene := preload("res://scripts/story_screen.gd")
 const TruckScene := preload("res://scripts/truck_hub.gd")
+const FareScene := preload("res://scripts/fare_hub.gd")
 const SchoolScene := preload("res://scripts/school_screen.gd")
 const LegendsScene := preload("res://truck/scripts/main.gd")
 
@@ -39,10 +40,15 @@ func _ready() -> void:
 		if a == "--map":
 			_on_scene_requested("map", null)
 			return
+		if a == "--fare-test":
+			var ft := Node.new()
+			ft.set_script(load("res://scripts/fare_test.gd"))
+			add_child(ft)
+			return
 		if a in ["--legends", "--legends-test"]:
 			_on_scene_requested("legends", null)
 			return
-		if a in ["--menu", "--story", "--truck", "--school", "--garage"]:
+		if a in ["--menu", "--story", "--truck", "--school", "--garage", "--fares"]:
 			_on_scene_requested(a.substr(2), null)
 			return
 		if a.begins_with("--lesson="):
@@ -151,6 +157,10 @@ func _on_scene_requested(scene_name: String, arg: Variant) -> void:
 			add_child(current)
 		"truck":
 			current = TruckScene.new()
+			add_child(current)
+		"fares":
+			# تكسي وكوستر: كراج الأجرة
+			current = FareScene.new()
 			add_child(current)
 		"legends":
 			# أساطير الطرق: لعبة التريلات (IBRA TRUCK) داخل IBRA DRIVE

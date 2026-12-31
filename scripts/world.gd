@@ -25,6 +25,7 @@ const CamScript := preload("res://scripts/drone_cam.gd")
 const AudioScript := preload("res://scripts/audio.gd")
 
 var place_idx := 0
+var time_mult := 1.0          # سرعة الساعة (شغل الأجرة أبطأ: الشفت ياخذ ساعات مو أيام)
 var place: Dictionary
 var biome: Dictionary
 var season := "summer"
@@ -1685,7 +1686,7 @@ func _physics_process(delta: float) -> void:
 func _process(delta: float) -> void:
 	if car == null:
 		return
-	hour = fmod(hour + delta / DAY_SECONDS_PER_HOUR, 24.0)
+	hour = fmod(hour + delta / DAY_SECONDS_PER_HOUR * time_mult, 24.0)
 	_update_weather(delta)
 	_update_daylight(delta)
 	_update_birds(delta)

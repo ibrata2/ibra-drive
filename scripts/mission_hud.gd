@@ -576,6 +576,18 @@ func _summary_panel(data: Dictionary, sp: Dictionary) -> void:
 			else:
 				v.add_child(_btn("إعادة الامتحان", Color(0.75, 0.45, 0.1), func(): Game.goto("drive", sp)))
 				v.add_child(_btn("رجوع لمدرسة السياقة", Color(0.25, 0.35, 0.55), func(): Game.goto("school")))
+		"fare":
+			var again := sp.duplicate(true)
+			again["seed"] = randi() % 100000
+			if again.has("morning") and ok:
+				# بعد خط الصبح: خط الظهر يرجعهم لبيوتهم
+				again = Fares.line_spec(str(sp.get("city", "baghdad")), str(sp.get("line", "school")), not bool(sp.get("morning", true)))
+			var nm := "شفت ثاني" if str(sp.get("fare", "")) == "taxi" else ("خط الظهر: رجّعهم لبيوتهم" if bool(sp.get("morning", false)) else "نفس الخط مرة ثانية")
+			if str(sp.get("fare", "")) == "intercity":
+				nm = "كراوي الرجعة"
+				again = Fares.intercity_spec(str(sp.get("to", "")), str(sp.get("from", "")))
+			v.add_child(_btn(nm + " ◀", Color(0.6, 0.4, 0.1), func(): Game.goto("drive", again)))
+			v.add_child(_btn("كراج التكسي والكوستر", Color(0.25, 0.35, 0.55), func(): Game.goto("fares")))
 		_:
 			v.add_child(_btn("رجوع", Color(0.25, 0.35, 0.55), func(): Game.goto("truck")))
 	v.add_child(_btn("القائمة الرئيسية", Color(0.2, 0.22, 0.26), func(): Game.goto("menu")))

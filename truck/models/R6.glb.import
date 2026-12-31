@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://bvn3wlyopvscn"
-path="res://.godot/imported/bus_coach.glb-6ff2d9c3363883ef287cf411b5fa66b8.scn"
+uid="uid://foul7obsrmqx"
+path="res://.godot/imported/R6.glb-d5f1d258c0173e359405156f80603b3b.scn"
 
 [deps]
 
-source_file="res://truck/models/cars/bus_coach.glb"
-dest_files=["res://.godot/imported/bus_coach.glb-6ff2d9c3363883ef287cf411b5fa66b8.scn"]
+source_file="res://truck/models/R6.glb"
+dest_files=["res://.godot/imported/R6.glb-d5f1d258c0173e359405156f80603b3b.scn"]
 
 [params]
 

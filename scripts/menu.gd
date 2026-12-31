@@ -90,6 +90,10 @@ func _build_ui() -> void:
 	b_leg.pressed.connect(func(): Game.goto("legends"))
 	v.add_child(b_leg)
 	v.add_child(UIKit.label("استدارة آلية بين الخطوط، كاميرا من داخل الكابينة، سيطرات، محطات واستراحات، ومنافس يتعب ويعبّي مثلك", 15, Color(0.65, 0.68, 0.75), true))
+	var b_fare := UIKit.button("تكسي وكوستر • شغل الأجرة", Color(0.85, 0.55, 0.05), 24, 66)
+	b_fare.pressed.connect(func(): Game.goto("fares"))
+	v.add_child(b_fare)
+	v.add_child(UIKit.label("كراوي من الشارع والتطبيقات، خطوط مدارس وكليات وموظفين، وكراوي بين المحافظات", 15, Color(0.65, 0.68, 0.75), true))
 	var b_arc := UIKit.button("أركيد", Color(0.18, 0.42, 0.7), 26, 70)
 	v.add_child(b_arc)
 	arcade_box = VBoxContainer.new()
@@ -127,7 +131,7 @@ func _build_ui() -> void:
 	v.add_child(sp)
 	var info := UIKit.label("فلوس %d  •  السمعة %d (%s)  •  مستوى الاستكشاف %d" % [int(Game.data["coins"]), Jobs.rep(), Jobs.rep_title(), Game.level()], 17, Color(1, 0.82, 0.35))
 	v.add_child(info)
-	var ver := UIKit.label("v4.9.0  •  برمجة وتطوير إبراهيم الخزرجي\nتطبيقاتي: ibraprogram.netlify.app  •  تليكرام: t.me/ibraprogram  •  تيك توك: ibraprogram", 15, Color(0.62, 0.65, 0.72))
+	var ver := UIKit.label("v4.10.0  •  برمجة وتطوير إبراهيم الخزرجي\nتطبيقاتي: ibraprogram.netlify.app  •  تليكرام: t.me/ibraprogram  •  تيك توك: ibraprogram", 15, Color(0.62, 0.65, 0.72))
 	v.add_child(ver)
 
 

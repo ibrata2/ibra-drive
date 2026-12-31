@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://cvvg2gnvo7toh"
-path="res://.godot/imported/bus_kia.glb-4d1fbcbae74f974fea893bc011ffff88.scn"
+uid="uid://dmyfsaoxpkn61"
+path="res://.godot/imported/R1.glb-df529ca88017b781f13eedbec4fda2b2.scn"
 
 [deps]
 
-source_file="res://truck/models/cars/bus_kia.glb"
-dest_files=["res://.godot/imported/bus_kia.glb-4d1fbcbae74f974fea893bc011ffff88.scn"]
+source_file="res://truck/models/R1.glb"
+dest_files=["res://.godot/imported/R1.glb-df529ca88017b781f13eedbec4fda2b2.scn"]
 
 [params]
 

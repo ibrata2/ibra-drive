@@ -116,6 +116,8 @@ var hold_e := 0.0
 var flipped_once := false
 var lesson_id := ""
 var autopilot := false
+var fare = null
+const FareRun := preload("res://scripts/fare_run.gd")
 var debug_fps := false
 var _dbg_t := 0.0
 var auto_kmh := 70.0
@@ -197,6 +199,12 @@ func _ready() -> void:
 	mhud = MissionHud.new()
 	mhud.world = self
 	add_child(mhud)
+	if spec.get("kind", "") == "fare":
+		# طور الأجرة: تكسي أو كوستر أو كراوي بين المحافظات
+		fare = FareRun.new()
+		fare.world = self
+		add_child(fare)
+		fare.setup()
 	if lesson_id != "":
 		course = CourseScript.new()
 		course.world = self
@@ -277,7 +285,7 @@ func _setup_place() -> void:
 	var title := str(spec.get("title", ""))
 	if title == "":
 		title = "%s ← %s" % [dest_name, origin_name] if origin_name != "" else dest_name
-	place = {"name": "طريق " + Jobs.REGION_NAMES.get(reg, ""), "biome": b["id"], "season": season, "weather": weather, "hour": hour,
+	place = {"name": ("شوارع " + Jobs.city_name(str(spec.get("city", "baghdad")))) if style == "city" else ("طريق " + Jobs.REGION_NAMES.get(reg, "")), "biome": b["id"], "season": season, "weather": weather, "hour": hour,
 		"seed": route_seed, "req_level": 1}
 	city_density = 0.01
 	has_water = false
@@ -351,9 +359,17 @@ func _build_route() -> void:
 				reg2 = spec.get("region", "middle")
 			"yard":
 				reg2 = "middle"
+			"city":
+				reg2 = str(spec.get("region", "middle"))
+				if not REGIONS.has(reg2):
+					reg2 = "middle"
+				# شارع بالمدينة: المسافات حقيقية (متر = متر)
+				total_km = route_len / 1000.0
+				dest_name = str(spec.get("dest", "آخر الشارع"))
 		single_region = reg2
 		segs.append({"s0": 0.0, "s1": route_len, "region": reg2})
-		dest_name = spec.get("dest", "خط النهاية")
+		if style != "city":
+			dest_name = spec.get("dest", "خط النهاية")
 		origin_name = ""
 	match style:
 		"highway":
@@ -375,6 +391,9 @@ func _build_route() -> void:
 		"yard":
 			road_half = 5.0
 			has_road_mesh = false
+		"city":
+			# شارع مدينة عريض بمسارين لكل جهة
+			road_half = 7.0
 	s_max = route_len + 700.0
 
 
@@ -487,12 +506,16 @@ func _ai(s: float) -> float:
 
 
 func xc(s: float) -> float:
+	if xc_arr.size() < 2:
+		return 0.0
 	var f := _ai(s)
 	var i := int(f)
 	return lerpf(xc_arr[i], xc_arr[i + 1], f - i)
 
 
 func xd(s: float) -> float:
+	if xd_arr.size() < 2:
+		return 0.0
 	var f := _ai(s)
 	var i := int(f)
 	return lerpf(xd_arr[i], xd_arr[i + 1], f - i)
@@ -720,8 +743,17 @@ func _layout_features() -> void:
 		_add_pad(-80.0, 22.0, -40.0, 40.0, "concrete", false, true)
 		features.append({"type": "depot_end", "s": L})
 		_add_pad(L - 22.0, L + 100.0, -44.0, 44.0, "concrete", false, true)
+	# طور الأجرة بالمدينة: أحياء ورا أحياء على طول الشارع
+	if style == "city":
+		var cid := str(spec.get("city", "baghdad"))
+		var ts := 40.0
+		while ts < L - 80.0:
+			var te := minf(ts + 560.0, L - 35.0)
+			features.append({"type": "town", "s": (ts + te) * 0.5, "s0": ts, "s1": te, "city": cid if ts < 100.0 else "", "small": false})
+			_add_pad(ts, te, -70.0, 70.0, "town", true, false, 18.0)
+			ts = te + 40.0
 	# المدن بالطريق
-	if not wild:
+	if not wild and style != "city":
 		for i in route_cities.size():
 			var c: Dictionary = route_cities[i]
 			var cs: float = c["s"]
@@ -1065,7 +1097,19 @@ func _needed_tiles(center: Vector3) -> Dictionary:
 	return need
 
 
+var tile_tasks: Array = []
+
+
+## قبل ما ينمسح العالم (تبديل المهمة): ننتظر خيوط بناء الأرض تخلص حتى ما تقرا بيانات انمسحت
+func _exit_tree() -> void:
+	for id in tile_tasks:
+		WorkerThreadPool.wait_for_task_completion(id)
+	tile_tasks.clear()
+
+
 func _stream(sync := false) -> void:
+	if tile_tasks.size() > 24:
+		tile_tasks = tile_tasks.filter(func(id): return not WorkerThreadPool.is_task_completed(id))
 	var cp := car.global_position if car else spawn
 	if not sync and cp.distance_to(last_stream_pos) < 12.0 and tile_pending.is_empty() and tile_results.is_empty():
 		return
@@ -1093,7 +1137,7 @@ func _stream(sync := false) -> void:
 			if running >= 3:
 				break
 			tile_pending[key] = true
-			WorkerThreadPool.add_task(_gen_task.bind(key), false, "tile")
+			tile_tasks.append(WorkerThreadPool.add_task(_gen_task.bind(key), false, "tile"))
 			running += 1
 		# النتايج الجاهزة (وحدة لكل فريم حتى ما يتقطع)
 		tile_mutex.lock()
@@ -2500,7 +2544,7 @@ func _process(delta: float) -> void:
 		return
 	super(delta)
 	if not finished:
-		hours_elapsed += delta / DAY_SECONDS_PER_HOUR
+		hours_elapsed += delta / DAY_SECONDS_PER_HOUR * time_mult
 		var moving := absf(car.speed) > 2.0
 		if moving and not exam_mode and goal != "race":
 			fatigue = minf(fatigue + delta / DAY_SECONDS_PER_HOUR / 9.0, 1.0)
@@ -2929,6 +2973,9 @@ func _interact() -> void:
 				_attach_tow(f)
 				return
 	if _in_end_zone() and kmh < 4.0:
+		if fare != null and (fare.mode != "taxi" or not fare.onboard.is_empty()):
+			hud.toast("نزّل الركاب أول", Color(1, 0.8, 0.5), 2.0)
+			return
 		if goal == "rescue" and not towing:
 			hud.toast("لازم تجيب السيارة العالقة وياك أول", Color(1, 0.7, 0.4), 2.5)
 			return
@@ -3175,6 +3222,11 @@ func _deliver() -> void:
 			data["outro"] = Story.story_for(sc)["chapters"][ch].get("outro", [])
 			data["story_car"] = sc
 			data["chapter"] = ch
+		"fare":
+			var fs: Dictionary = fare.summary() if fare != null else {}
+			data["title"] = fs.get("title", "خلص الشغل")
+			data["lines"] = fs.get("lines", [])
+			data["total"] = fs.get("total", 0)
 		"free":
 			data["title"] = "وصلت %s" % dest_name
 			if Jobs.CITIES.has(spec.get("to", "")):
@@ -3279,6 +3331,26 @@ func _autopilot() -> void:
 			want = 0.0 if float(f["s"]) - car_s < 12.0 else (12.0 if float(f["s"]) - car_s < 40.0 else 25.0)
 	if _in_end_zone():
 		want = 0.0
+	if fare != null:
+		# الأجرة: يخفف ويوكف يم الراكب أو الموقف، ويستنى لحد ما يصعدون/ينزلون
+		var ts: float = fare.stop_target()
+		if ts >= 0.0:
+			var dd := ts - car_s
+			if dd < 70.0:
+				tgt = _route_pos(car_s + look, road_half * 0.62)
+				lp = car.global_transform.affine_inverse() * tgt
+				st = clampf(lp.x / (look * 0.35), -1.0, 1.0)
+				Input.action_release("steer_left")
+				Input.action_release("steer_right")
+				if st > 0.02:
+					Input.action_press("steer_right", st)
+				elif st < -0.02:
+					Input.action_press("steer_left", -st)
+			want = minf(want, 0.0 if dd < 4.0 else sqrt(maxf(dd - 4.0, 0.0) * 2.0 * 1.3) * 3.6)
+		if fare.boarding_now():
+			want = 0.0
+		if not _in_end_zone() and fare.mode == "taxi" and car_s > route_len - 60.0:
+			want = 0.0
 	if kmh < want - 3.0:
 		Input.action_press("accelerate", 0.8)
 		Input.action_release("brake")
@@ -3288,7 +3360,7 @@ func _autopilot() -> void:
 	else:
 		Input.action_release("accelerate")
 		Input.action_release("brake")
-	if _in_end_zone() and kmh < 3.0 and not finished:
+	if _in_end_zone() and kmh < 3.0 and not finished and fare == null:
 		_interact()
 
 

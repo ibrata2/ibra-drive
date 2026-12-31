@@ -518,6 +518,9 @@ const SKINS := {
 	"T04": {"yaw": PI, "zones": {"chassis": 0.3, "cab": -1.0}},
 	# من حزمة IBRA TANK: سيارات واقفة، جنود، بنايات عراقية، معالم، أغراض شارع وطبيعة
 	"car_taxi": {"yaw": PI, "len": 4.4}, "car_minibus": {"yaw": PI, "len": 6.6}, "car_suv": {"yaw": PI, "len": 4.8},
+	# تصاميم إبراهيم للأجرة (بدون عجلات: lift = رفعة الجسم عن الأرض حتى العجلات تبين بأقواسها)
+	"bus_kia": {"yaw": PI, "len": 7.27, "keep_wheels": true, "lift": 0.21, "name": "كيا 25 راكب"},
+	"bus_coach": {"yaw": PI, "len": 12.25, "keep_wheels": true, "lift": 0.28, "name": "باص سفر"},
 	"car_apc": {"yaw": PI, "len": 7.6}, "car_truck": {"yaw": PI, "len": 7.2},
 	"soldier_iq_1": {"h": 1.78}, "soldier_iq_2": {"h": 1.8}, "soldier_iq_3": {"h": 1.76}, "soldier_iq_4": {"h": 1.79}, "soldier_iq_5": {"h": 1.77},
 	"bld_house": {}, "bld_shanasheel": {}, "bld_shops": {}, "bld_rural": {"h": 5.5}, "bld_office": {}, "bld_checkpoint": {"h": 3.6},
@@ -758,7 +761,7 @@ static func apply_skin(d: Dictionary, code: String, paint := Color(0, 0, 0, 0)) 
 	for ch in root.get_children():
 		if ch is Node3D and not keep.has(ch):
 			(ch as Node3D).visible = false
-	n.position = Vector3(0, 0.02, float(info.get("zc", bc.z)))
+	n.position = Vector3(0, 0.02 + float(info.get("lift", 0.0)), float(info.get("zc", bc.z)))
 	root.add_child(n)
 	# محاور المجسم: نحرك العجلات لأقواسها (والفيزياء تتبعها)
 	if info.has("axles"):
@@ -953,6 +956,24 @@ static func _build(body: String, paint: Color, deco: Array = []) -> Dictionary:
 			head = sm["head"]
 			hitch = sm["hitch"]
 			extra_z = sm["extra_z"]
+		"bus", "coach":
+			# كوستر/كيا (7 متر) وباص سفر (12 متر): المجسم يغطي الجسم والعجلات تبقى تدور بأقواسها
+			var big := body == "coach"
+			r = 0.5 if big else 0.42
+			wx = 1.12 if big else 0.98
+			wzf = -3.45 if big else -2.05
+			wzr = 3.1 if big else 1.95
+			rest = 0.45
+			box = Vector3(2.5, 3.0, 12.0) if big else Vector3(2.3, 2.2, 7.1)
+			box_c = Vector3(0, 1.95 if big else 1.55, 0)
+			com = 1.0 if big else 0.85
+			var hl := box.z * 0.5
+			_box(root, Vector3(box.x, box.y, box.z), Vector3(0, box_c.y + 0.1, 0), W)
+			_box(root, Vector3(box.x + 0.02, 0.8, box.z * 0.9), Vector3(0, box_c.y + 0.5, 0.2), G)
+			head = [Vector3(-0.8, 0.95, -hl - 0.05), Vector3(0.8, 0.95, -hl - 0.05)]
+			for s in [-1.0, 1.0]:
+				_box(root, Vector3(0.3, 0.16, 0.06), Vector3(0.8 * s, 0.95, -hl - 0.02), H)
+				_box(root, Vector3(0.2, 0.3, 0.06), Vector3(1.0 * s, 1.0, hl + 0.02), T)
 		"buggy":
 			r = 0.5
 			wx = 0.95
@@ -995,7 +1016,7 @@ static func _build(body: String, paint: Color, deco: Array = []) -> Dictionary:
 		ww = 0.4
 	elif body.begins_with("semi"):
 		ww = 0.55
-	var wskin := "W04" if (body.begins_with("semi") or body == "truck") else ""
+	var wskin := "W04" if (body.begins_with("semi") or body == "truck") else ("W5" if body in ["bus", "coach"] else "")
 	for i in 4:
 		var wh := _wheel(r, ww, wskin, -1.0 if i % 2 == 0 else 1.0)
 		wh["pivot"].position = wpos[i]

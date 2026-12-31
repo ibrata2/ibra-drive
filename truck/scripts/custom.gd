@@ -638,6 +638,16 @@ static func dress(tr: Dictionary, trl: Dictionary, trailer_kind: String, look: D
 static func dress_cab(cab: Cab) -> void:
 	var root: Node3D = cab.root
 	var list: Array = data().equip.interior
+	# تصاميم إبراهيم للكابينة (I2 مقود فرو، I3 طبلون فرو بالورد، I4 ستارة مخمل بالكركوشات)
+	if "curtain" in list and _cab_glb(root, "I4", Vector3(0, 3.1, -5.17), Vector3.ZERO):
+		list = list.filter(func(x): return x != "curtain")
+	if "fur" in list and _cab_glb(root, "I3", Vector3(0, 2.05, -5.0), Vector3.ZERO):
+		list = list.filter(func(x): return x != "fur" and x != "flowers")
+	if "wheel" in list and cab.wheel and _cab_glb(cab.wheel, "I2", Vector3.ZERO, Vector3(PI / 2, 0, 0)):
+		for ch2 in cab.wheel.get_children():
+			if ch2 is MeshInstance3D:
+				(ch2 as MeshInstance3D).visible = false
+		list = list.filter(func(x): return x != "wheel")
 	if "curtain" in list:
 		var vel := Models.mat(Color(0.55, 0.03, 0.12), 0.0, 0.9)
 		for sx in [-1.0, 1.0]:
@@ -692,6 +702,21 @@ static func dress_cab(cab: Cab) -> void:
 			Models.box(root, Vector3(0.02, 0.02, 1.8), Vector3(sx * 1.15, 3.35, -4.2), Models.mat(lamp_color(), 0, 0.3, 2.5))
 	if not ("beads" in list) and cab.beads:
 		cab.beads.visible = false
+
+
+## قطعة كابينة من تصاميمك بقياسها الحقيقي (المجسم مركّز على الأصل)
+static func _cab_glb(parent: Node3D, code: String, pos: Vector3, rot: Vector3) -> bool:
+	var g := Models.try_glb("deco/%s.glb" % code)
+	if g == null:
+		return false
+	var hold := Node3D.new()
+	hold.position = pos
+	hold.rotation = rot
+	hold.add_child(g)
+	var ab := Models._aabb(g, g.transform)
+	g.position = -ab.get_center()
+	parent.add_child(hold)
+	return true
 
 
 const RepaintShader := preload("res://truck/shaders/repaint.gdshader")
