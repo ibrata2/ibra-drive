@@ -47,7 +47,11 @@ func _ready() -> void:
 	page.add_theme_constant_override("separation", 10)
 	scroll.add_child(page)
 	offers = Contracts.offers(int(TGame.data.deliveries) * 7 + 3)
-	if TGame.arg("garage") != "":
+	if TGame.arg("try") != "":
+		# للتجربة: --try=bumper:big يفتح المحل والقطعة بالمعاينة
+		var tp: PackedStringArray = TGame.arg("try").split(":")
+		_try(tp[0], tp[1])
+	elif TGame.arg("garage") != "":
 		show_shop(TGame.arg("garage")) if TGame.arg("garage") != "1" else show_garage()
 	elif TGame.arg("story") != "":
 		show_story()
@@ -119,8 +123,28 @@ var cam_focus := "orbit"
 var map: TruckMap
 
 
-## يبني تريلة الكراج بكل الزينة اللي مركبها اللاعب
+## المعاينة: قطعة تتركب على تريلة الكراج مؤقتاً (بدون شراء وبدون حفظ)
+var try_cat := ""
+var try_id := ""
+
+
+## يبني تريلة الكراج بكل الزينة اللي مركبها اللاعب (+ القطعة اللي تعاينها)
 func rebuild_truck() -> void:
+	var eqd: Dictionary = Custom.data().equip
+	var saved = null
+	if try_cat != "":
+		saved = eqd[try_cat].duplicate() if eqd[try_cat] is Array else eqd[try_cat]
+		if try_cat in Custom.MULTI:
+			if not try_id in eqd[try_cat]:
+				eqd[try_cat].append(try_id)
+		else:
+			eqd[try_cat] = try_id
+	_rebuild_now()
+	if try_cat != "":
+		eqd[try_cat] = saved
+
+
+func _rebuild_now() -> void:
 	for c in truck_root.get_children():
 		c.queue_free()
 	Models.wheel_style = str(Custom.eq("rims").get("id", "std"))
@@ -415,7 +439,12 @@ func show_garage() -> void:
 	cam_focus = "orbit"
 	_title("الكراج والمحل", 36)
 	_stats_line()
-	_text("اختار القسم. كل قطعة تشتريها تنركب فوراً وتشوفها على التريلة.", 15)
+	if shop_msg != "":
+		_text(shop_msg, 17, Color(1, 0.5, 0.4) if shop_msg.begins_with("ما عندك") else Color(0.4, 1, 0.55))
+		shop_msg = ""
+	_garage_service()
+	_my_trucks()
+	_text("المحل: اختار القسم، واضغط على أي قطعة حتى تعاينها على تريلتك قبل ما تشتريها.", 15)
 	var groups := [["perf", "⚙ الأداء"], ["look", "🎨 الشكل"], ["deco", "✨ الزينة (ديكوترا)"]]
 	for g in groups:
 		_text(g[1], 20, Color(0.4, 0.85, 1.0))
@@ -436,6 +465,80 @@ func show_garage() -> void:
 	_btn("رجوع", func(): show_main(), Color(0.2, 0.2, 0.22))
 
 
+## الصيانة قبل الطلعة: البانزين والأضرار تبقى من الرحلة اللي قبلها
+var _service_refresh: Callable
+
+
+func _garage_service(refresh := Callable()) -> void:
+	_service_refresh = refresh if refresh.is_valid() else Callable(self, "show_garage")
+	var fuel := clampf(float(TGame.data.get("truck_fuel", 0.36)), 0.0, 1.0)
+	var hp := clampf(float(TGame.data.get("truck_health", 1.0)), 0.0, 1.0)
+	var tank := float(Custom.eq("tank").get("tank", 400.0))
+	var liters := int(round((1.0 - fuel) * tank))
+	var fuel_cost := liters * 400
+	var rep_cost := int((1.0 - hp) * 150000.0)
+	_text("🛠 الصيانة قبل الطلعة", 20, Color(0.4, 0.85, 1.0))
+	_text("⛽ البانزين: %d%%  (%d لتر من %d)      🔧 التريلة: %d%%" % [int(fuel * 100), int(fuel * tank), int(tank), int(hp * 100)], 16)
+	var row := HBoxContainer.new()
+	row.layout_direction = Control.LAYOUT_DIRECTION_RTL
+	row.add_theme_constant_override("separation", 8)
+	page.add_child(row)
+	var fb := _btn(("⛽ عبّي الخزان (" + TGame.money_str(fuel_cost) + ")") if liters > 0 else "⛽ الخزان مليان", func():
+		if liters <= 0:
+			return
+		if int(TGame.data.money) < fuel_cost:
+			shop_msg = "ما عندك فلوس كافية للبانزين"
+		else:
+			TGame.data.money = int(TGame.data.money) - fuel_cost
+			TGame.data["truck_fuel"] = 1.0
+			TGame.save_game()
+			shop_msg = "تعبّى الخزان ✓"
+		_service_refresh.call(), Color(0.05, 0.4, 0.25) if liters > 0 else Color(0.15, 0.2, 0.18), 54)
+	fb.reparent(row)
+	fb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var rb := _btn(("🔧 صلّح التريلة (" + TGame.money_str(rep_cost) + ")") if rep_cost > 0 else "🔧 التريلة سليمة", func():
+		if rep_cost <= 0:
+			return
+		if int(TGame.data.money) < rep_cost:
+			shop_msg = "ما عندك فلوس كافية للتصليح"
+		else:
+			TGame.data.money = int(TGame.data.money) - rep_cost
+			TGame.data["truck_health"] = 1.0
+			TGame.save_game()
+			shop_msg = "صلّحوا التريلة ✓"
+		_service_refresh.call(), Color(0.2, 0.3, 0.55) if rep_cost > 0 else Color(0.15, 0.18, 0.22), 54)
+	rb.reparent(row)
+	rb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+
+
+## قاطراتي: كل القاطرات اللي عندك بصورها، تضغط وحدة حتى تسوقها
+func _my_trucks() -> void:
+	_text("🚛 قاطراتي", 20, Color(0.4, 0.85, 1.0))
+	var row := HFlowContainer.new()
+	row.layout_direction = Control.LAYOUT_DIRECTION_RTL
+	row.add_theme_constant_override("h_separation", 8)
+	row.add_theme_constant_override("v_separation", 8)
+	page.add_child(row)
+	var i := 0
+	for p in Custom.PARTS.tractor:
+		var id: String = p.id
+		if not Custom.owns("tractor", id):
+			i += 1
+			continue
+		var on := Custom.has_eq("tractor", id)
+		var v := VBoxContainer.new()
+		v.add_theme_constant_override("separation", 2)
+		row.add_child(v)
+		var pic := _icon_rect("tractor", id, i, Vector2(150, 103))
+		v.add_child(pic)
+		var b := _btn(("✅ " if on else "") + str(p.name), func(): Custom.equip("tractor", id); TGame.save_game(); rebuild_truck(); show_garage(), Color(0.12, 0.35, 0.18) if on else Color(0.13, 0.2, 0.3), 44)
+		b.reparent(v)
+		b.custom_minimum_size = Vector2(150, 44)
+		b.add_theme_font_size_override("font_size", 13)
+		b.clip_text = true
+		i += 1
+
+
 func show_shop(cat: String) -> void:
 	_clear()
 	_music("music_garage.ogg")
@@ -453,19 +556,30 @@ func show_shop(cat: String) -> void:
 	if cat == "mural":
 		_text("الرسوم تبين على مقطورة الصندوق والتبريد.", 14)
 	var first: Button = null
+	# المعاينة فوك: الصورة والسعر وزر الشراء، والقطعة مركبة على التريلة حتى تشوفها
+	if try_cat == cat and try_id != "":
+		_preview_box(cat, try_id)
+	var idx := 0
 	for p in Custom.PARTS[cat]:
 		var id: String = p.id
 		var owned := Custom.owns(cat, id)
 		var on := Custom.has_eq(cat, id)
-		var st := "✅ مركّب" if on else ("مملوك – اضغط حتى تركبه" if owned else ("🎁 هدية الفصل %d" % int(p.gift) if p.has("gift") else TGame.money_str(int(p.price))))
-		var txt := "%s\n%s" % [p.name, st]
-		if p.get("desc", "") != "":
-			txt += "  •  " + str(p.desc)
+		var st := "✅ مركّب" if on else ("مملوك" if owned else ("🎁 هدية الفصل %d" % int(p.gift) if p.has("gift") else TGame.money_str(int(p.price))))
 		var col := Color(0.12, 0.35, 0.18) if on else (Color(0.13, 0.2, 0.3) if owned else Color(0.28, 0.16, 0.06))
-		var b := _btn(txt, func(): _shop_pick(cat, id), col, 70)
+		if try_cat == cat and try_id == id:
+			col = Color(0.45, 0.3, 0.05)
+		var row := HBoxContainer.new()
+		row.layout_direction = Control.LAYOUT_DIRECTION_RTL
+		row.add_theme_constant_override("separation", 10)
+		page.add_child(row)
+		row.add_child(_icon_rect(cat, id, idx, Vector2(116, 80)))
+		var b := _btn("%s\n%s" % [p.name, st], func(): _try(cat, id), col, 80)
+		b.reparent(row)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.add_theme_font_size_override("font_size", 17)
 		if first == null:
 			first = b
+		idx += 1
 	if cat == "mural":
 		_btn("📁 اختار صورة من جهازك", func(): _pick_image(), Color(0.1, 0.3, 0.5))
 	if cat == "visor":
@@ -479,9 +593,160 @@ func show_shop(cat: String) -> void:
 		le.focus_exited.connect(func(): Custom.data().plate = le.text; TGame.save_game(); rebuild_truck())
 		page.add_child(le)
 	_space(6)
-	_btn("رجوع للكراج", func(): show_garage(), Color(0.2, 0.2, 0.22))
+	_btn("رجوع للكراج", func(): _end_try(); show_garage(), Color(0.2, 0.2, 0.22))
 	if first:
 		first.grab_focus()
+
+
+## تختار قطعة: تنركب على التريلة للمعاينة وتطلع تفاصيلها فوك
+func _try(cat: String, id: String) -> void:
+	if Custom.owns(cat, id) and not (cat in Custom.MULTI):
+		# المملوكة تنركب مباشرة
+		_end_try()
+		_shop_pick(cat, id)
+		return
+	try_cat = cat
+	try_id = id
+	rebuild_truck()
+	show_shop(cat)
+
+
+func _end_try() -> void:
+	if try_cat != "":
+		try_cat = ""
+		try_id = ""
+		rebuild_truck()
+
+
+func _preview_box(cat: String, id: String) -> void:
+	var p := Custom.part(cat, id)
+	var box := PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.1, 0.08, 0.04, 0.95)
+	sb.border_color = Color(1, 0.75, 0.3)
+	sb.set_border_width_all(2)
+	sb.set_corner_radius_all(12)
+	sb.content_margin_left = 14
+	sb.content_margin_right = 14
+	sb.content_margin_top = 12
+	sb.content_margin_bottom = 12
+	box.add_theme_stylebox_override("panel", sb)
+	page.add_child(box)
+	var v := VBoxContainer.new()
+	v.layout_direction = Control.LAYOUT_DIRECTION_RTL
+	v.add_theme_constant_override("separation", 8)
+	box.add_child(v)
+	var lt := Label.new()
+	lt.text = "👁 معاينة: " + str(p.name)
+	lt.add_theme_font_size_override("font_size", 22)
+	lt.add_theme_color_override("font_color", Color(1, 0.8, 0.35))
+	lt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(lt)
+	var pic := _icon_rect(cat, id, Custom.PARTS[cat].find(p), Vector2(0, 170))
+	v.add_child(pic)
+	var info := ""
+	if str(p.get("desc", "")) != "":
+		info += str(p.desc) + "\n"
+	var gp := _group_of(cat)
+	if gp == "perf":
+		# الأداء قبل وبعد
+		var before := Custom.perf_pct()
+		var eqd: Dictionary = Custom.data().equip
+		var old = eqd[cat]
+		eqd[cat] = id
+		var after := Custom.perf_pct()
+		eqd[cat] = old
+		info += "الأداء: %d%%  ←  %d%%\n" % [before, after]
+	else:
+		info += "تشوفها هسه على تريلتك. "
+	var lb := Label.new()
+	lb.text = info.strip_edges()
+	lb.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	lb.add_theme_font_size_override("font_size", 16)
+	v.add_child(lb)
+	var owned := Custom.owns(cat, id)
+	var actions := HBoxContainer.new()
+	actions.layout_direction = Control.LAYOUT_DIRECTION_RTL
+	actions.add_theme_constant_override("separation", 8)
+	v.add_child(actions)
+	var main_b: Button
+	if owned:
+		main_b = _btn("ركّبها" if not Custom.has_eq(cat, id) else "شيلها", func(): _end_try(); _shop_pick(cat, id), Color(0.1, 0.4, 0.2), 54)
+	elif p.has("gift"):
+		main_b = _btn("🎁 تنفتح هدية الفصل %d" % int(p.gift), func(): pass, Color(0.3, 0.25, 0.1), 54)
+	else:
+		var price := int(p.price)
+		var enough := int(TGame.data.money) >= price
+		main_b = _btn(("اشتريها بـ " + TGame.money_str(price)) if enough else ("تحتاج " + TGame.money_str(price - int(TGame.data.money)) + " بعد"), func(): _end_try(); _shop_pick(cat, id), Color(0.55, 0.3, 0.04) if enough else Color(0.3, 0.15, 0.12), 54)
+	main_b.reparent(actions)
+	main_b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var cancel := _btn("إلغاء المعاينة", func(): _end_try(); show_shop(cat), Color(0.2, 0.2, 0.22), 54)
+	cancel.reparent(actions)
+	cancel.custom_minimum_size.x = 170
+	main_b.grab_focus.call_deferred()
+
+
+func _group_of(cat: String) -> String:
+	for c in Custom.CATS:
+		if c[0] == cat:
+			return c[2]
+	return ""
+
+
+static var _icon_cache := {}
+
+
+## صورة القطعة بالمحل: صورة القطعة على التريلة، أو لونها، أو رسمتها، أو أيقونة
+func _icon_rect(cat: String, id: String, idx: int, sz: Vector2) -> Control:
+	var tex: Texture2D = null
+	var key := cat + "_" + id
+	var path := "res://truck/icons/parts/%s_%s.png" % [cat, id]
+	if cat in ["engine", "gearbox", "tires", "brakes", "tank"]:
+		path = "res://truck/icons/parts/%s_%d.png" % [cat, idx]
+	elif cat in ["horn", "interior"]:
+		path = "res://truck/icons/parts/%s.png" % cat
+	if _icon_cache.has(key):
+		tex = _icon_cache[key]
+	elif cat == "mural":
+		tex = Custom.mural_tex(id)
+	elif ResourceLoader.exists(path):
+		tex = load(path)
+	elif Custom.part(cat, id).has("col"):
+		tex = _swatch(Custom.part(cat, id))
+	elif cat == "led":
+		tex = _swatch({"col": [1.0, 0.7, 0.25], "dots": true})
+	if tex:
+		_icon_cache[key] = tex
+		var tr := TextureRect.new()
+		tr.texture = tex
+		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		tr.custom_minimum_size = sz
+		return tr
+	var cr := ColorRect.new()
+	cr.color = Color(0.15, 0.17, 0.22)
+	cr.custom_minimum_size = sz
+	return cr
+
+
+func _swatch(p: Dictionary) -> Texture2D:
+	var c: Array = p.col
+	var col := Color(c[0], c[1], c[2])
+	var img := Image.create(160, 110, false, Image.FORMAT_RGB8)
+	img.fill(Color(0.08, 0.09, 0.12))
+	var metal: float = float(p.get("metal", 0.0))
+	for y in range(10, 100):
+		var shade := 1.0 + (0.35 * metal) * (1.0 - absf(y - 40.0) / 45.0)
+		for x in range(10, 150):
+			img.set_pixel(x, y, (col * shade).clamp() if not p.get("dots", false) else Color(0.12, 0.13, 0.16))
+	if p.get("dots", false) or p.has("rainbow"):
+		for i in 6:
+			var lc := Color.from_hsv(i / 6.0, 0.8, 1.0) if p.has("rainbow") else col
+			for yy in range(45, 65):
+				for xx in range(18 + i * 22, 34 + i * 22):
+					if Vector2(xx - (26 + i * 22), yy - 55).length() < 8.0:
+						img.set_pixel(xx, yy, lc)
+	return ImageTexture.create_from_image(img)
 
 
 func _shop_pick(cat: String, id: String) -> void:
@@ -577,6 +842,21 @@ func show_about() -> void:
 	_btn("رجوع", func(): show_main(), Color(0.2, 0.2, 0.22))
 
 
-func _start(trip: Dictionary) -> void:
+func _start(trip: Dictionary, checked := false) -> void:
+	var fuel := float(TGame.data.get("truck_fuel", 0.36))
+	var hp := float(TGame.data.get("truck_health", 1.0))
+	if not checked and (fuel < 0.35 or hp < 0.6):
+		# قبل الطلعة: تنبيه إذا الخزان قليل أو التريلة متضررة
+		_clear()
+		_title("قبل ما تطلع", 34)
+		if fuel < 0.35:
+			_text("⛽ خزانك %d%% بس. تكدر تعبي بالطريق بمحطة الوقود، أو هسه بالكراج." % int(fuel * 100), 17, Color(1, 0.75, 0.4))
+		if hp < 0.6:
+			_text("🔧 التريلة متضررة %d%%. صلّحها حتى ما تتعب بالطريق." % int((1.0 - hp) * 100), 17, Color(1, 0.6, 0.45))
+		_garage_service(func(): _start(trip))
+		_space(6)
+		_btn("انطلق!", func(): _start(trip, true), Color(0.55, 0.3, 0.05), 60)
+		_btn("رجوع", func(): show_main(), Color(0.2, 0.2, 0.22))
+		return
 	TGame.trip = trip
 	get_parent().call("goto_drive")

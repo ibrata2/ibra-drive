@@ -193,6 +193,10 @@ func _near_feature(s: float, m: float) -> bool:
 func _spawn() -> void:
 	var cargo: Dictionary = Contracts.CARGO.get(trip.get("cargo", "dates"), Contracts.CARGO.dates)
 	player = _make_sim(cargo, 1.0)
+	# البانزين والأضرار تبقى من الرحلة اللي قبلها (تعبي وتصلح بالكراج قبل ما تطلع)
+	if not test_mode:
+		player.fuel = clampf(float(TGame.data.get("truck_fuel", 0.36)), 0.05, 1.0)
+		player.health = clampf(float(TGame.data.get("truck_health", 1.0)), 0.2, 1.0)
 	var paint := Color(TGame.data.truck_color[0], TGame.data.truck_color[1], TGame.data.truck_color[2])
 	Custom.apply_sim(player)
 	Models.wheel_style = str(Custom.eq("rims").get("id", "std"))
@@ -1203,6 +1207,8 @@ func _park_step(_dt: float) -> void:
 
 func _finish_trip() -> void:
 	state = "done"
+	TGame.data["truck_fuel"] = player.fuel
+	TGame.data["truck_health"] = player.health
 	depot_end.forklift.active = false
 	player_done_t = elapsed
 	var base: int = trip.get("pay", 400000)
